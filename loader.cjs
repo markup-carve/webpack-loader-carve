@@ -43,7 +43,9 @@ module.exports = function carveLoader(source) {
       if (dependency.read) loader.addDependency(path.resolve(options.includeRoot ?? loader.rootContext, dependency.file))
     }
 
-    const front = document.children.find((child) => child.type === 'frontmatter')
+    // Only a block on line 1 is page frontmatter (C2-B-161, C2-B-233); a later typed block is document metadata (C2-B-232).
+    const first = document.children[0]
+    const front = first?.type === 'frontmatter' && (first.pos === undefined || first.pos.startLine === 1) ? first : undefined
     const frontmatter = front ? { format: front.format, content: front.value } : null
     // Includes have already been expanded in the tree. Render that same tree so
     // the HTML, dependency list, and parse diagnostics describe one parse.
@@ -67,7 +69,8 @@ module.exports = function carveLoader(source) {
       return `${diagnostic.message} [${diagnostic.code}] (${named}line ${line}, column ${column})`
     }
     const emit = (diagnostic) => {
-      const key = `${diagnostic.path ?? ''}\0${diagnostic.file ?? ''}\0${diagnostic.code}\0${diagnostic.message}\0${diagnostic.range?.startOffset ?? ''}`
+      // The render pass repeats parse findings over a wider range, so a finding with a tree path is keyed without it.
+      const key = `${diagnostic.path ?? ''}\0${diagnostic.file ?? ''}\0${diagnostic.code}\0${diagnostic.message}\0${diagnostic.path === undefined ? diagnostic.range?.startOffset ?? '' : ''}`
       if (reported.has(key)) return
       reported.add(key)
       loader.emitWarning(new Error(located(diagnostic)))
