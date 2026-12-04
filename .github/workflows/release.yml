@@ -57,7 +57,7 @@ jobs:
             echo "::error::A release with notes for $RELEASE_TAG is required before tagging."
             exit 1
           }
-          tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.sha' 2>/dev/null || true)"
+          tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.sha' 2>/dev/null)" || tag_sha=""
           if [ -n "$tag_sha" ]; then
             [ "$tag_sha" = "$GITHUB_SHA" ] || {
               echo "::error::The existing tag points to $tag_sha, not this commit $GITHUB_SHA."
