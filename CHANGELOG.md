@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-04
+
 ### Breaking
 
 - The loader uses the Carve 0.2 public API, so `.crv` files are read as

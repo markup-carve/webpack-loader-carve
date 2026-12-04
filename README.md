@@ -113,10 +113,9 @@ options: {
 }
 ```
 
-The 0.2 branch pins an unreleased Carve engine commit through npm's GitHub
-dependency support. The loader imports the package root and its `node` entry,
-plus the `upgrade` entry when `upgradeHints` is on. Node.js
-20 or later is required. Run `npm ci` to build the pinned engine from source.
+The loader uses the published `@markup-carve/carve` 0.2 engine. It imports the
+package root and its `node` entry, plus the `upgrade` entry when
+`upgradeHints` is on. Node.js 20 or later is required.
 
 Then render an import from a Server Component:
 
