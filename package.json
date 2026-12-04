@@ -21,7 +21,7 @@
     "test:next": "next build example --webpack",
     "test:all": "npm test && npm run test:next"
   },
-  "dependencies": {"@markup-carve/carve": "github:markup-carve/carve-js#c09f4250a541ad80d8aff0028860c839b2504006"},
+  "dependencies": {"@markup-carve/carve": "^0.2.0"},
   "devDependencies": {
     "next": "^16.3.2",
     "react": "^19.2.0",

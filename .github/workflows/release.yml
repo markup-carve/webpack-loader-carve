@@ -35,6 +35,60 @@ jobs:
       - name: No engine dependency is installed over git
         run: node scripts/no-git-dependencies.mjs
 
+  package-gate:
+    name: Verify the package before tagging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: The release targets this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq "[.[] | select(.tag_name == \"$RELEASE_TAG\")] | first // empty")"
+          [ -n "$release" ] && [ -n "$(printf '%s' "$release" | jq -r '.body // ""' | tr -d '[:space:]')" ] || {
+            echo "::error::A release with notes for $RELEASE_TAG is required before tagging."
+            exit 1
+          }
+          tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.sha' 2>/dev/null || true)"
+          if [ -n "$tag_sha" ]; then
+            [ "$tag_sha" = "$GITHUB_SHA" ] || {
+              echo "::error::The existing tag points to $tag_sha, not this commit $GITHUB_SHA."
+              exit 1
+            }
+          else
+            [ "$(printf '%s' "$release" | jq -r '.draft')" = true ] || {
+              echo "::error::A published release has no tag."
+              exit 1
+            }
+            target="$(printf '%s' "$release" | jq -r '.target_commitish')"
+            branch_head="$(gh api "repos/$GITHUB_REPOSITORY/branches/$target" --jq '.commit.sha' 2>/dev/null || true)"
+            [ "$target" = "$GITHUB_SHA" ] || [ "$branch_head" = "$GITHUB_SHA" ] || {
+              echo "::error::The draft targets $target, not this commit $GITHUB_SHA."
+              exit 1
+            }
+          fi
+      - name: The manifest and lockfile match the tag
+        run: |
+          node - <<'NODE'
+          const manifest = require('./package.json')
+          const lock = require('./package-lock.json')
+          const tag = process.env.RELEASE_TAG
+          if (!/^\d+\.\d+\.\d+$/.test(tag) ||
+              [manifest.version, lock.version, lock.packages[''].version].some(v => v !== tag)) {
+            throw new Error(`Version surfaces do not match release tag ${tag}`)
+          }
+          NODE
+      - run: npm ci
+      - run: npm run test:all
+
   npm-credential:
     name: The npm credential can publish this package
     runs-on: ubuntu-latest
@@ -261,7 +315,7 @@ jobs:
     name: Create the tag
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [npm-credential, registry-dependencies]
+    needs: [npm-credential, registry-dependencies, package-gate]
     environment: release
     permissions:
       contents: write
