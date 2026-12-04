@@ -2,21 +2,27 @@
 
 ## Unreleased
 
-## [0.2.0] - 2026-11-27
+## 0.2.0 - 2026-12-04
 
 ### Breaking
 
 - The loader uses the Carve 0.2 public API, so `.crv` files are read as
   Carve 0.2. Includes, render losses, and lint findings use the 0.2
-  diagnostics contract (#32).
+  diagnostics contract (#32, #34).
 - `carveOptions.rawHtml` replaces `allowRawHtml`. Raw HTML remains disabled by
   default (#32).
 - Requires the Carve 0.2 engine (`@markup-carve/carve` 0.2).
+
+### Fixes
+
+- The `frontmatter` export is read only from line 1; a later `---yaml` block
+  stays page content, and a duplicate-id warning is reported once (#41).
 
 ### Added
 
 - `upgradeHints: true` reports each distinct row of the engine's 0.1 to 0.2
   upgrade report as a warning with the row id and line (#38).
+- Pages render the late Carve 0.2 syntax: leaf extension lines (`::youtube[ID]`), glued div names (`:::note`) and snippets (#41).
 
 ## [0.1.4] - 2026-11-12
 
