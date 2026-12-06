@@ -1,5 +1,9 @@
 # @markup-carve/webpack-loader
 
+[![CI](https://img.shields.io/github/actions/workflow/status/markup-carve/webpack-loader-carve/ci.yml?branch=main&label=CI)](https://github.com/markup-carve/webpack-loader-carve/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@markup-carve/webpack-loader)](https://www.npmjs.com/package/@markup-carve/webpack-loader)
+[![License](https://img.shields.io/github/license/markup-carve/webpack-loader-carve)](LICENSE)
+
 A webpack 5 loader for importing [Carve](https://markup-carve.github.io/carve/)
 markup as build-time-rendered HTML. It is also the supported bridge for Next.js
 projects that use webpack.
