@@ -117,7 +117,7 @@ options: {
 }
 ```
 
-The loader uses the published `@markup-carve/carve` 0.2 engine. It imports the
+The loader requires the published `@markup-carve/carve` 0.2.1 engine or later. It imports the
 package root and its `node` entry, plus the `upgrade` entry when
 `upgradeHints` is on. Node.js 20 or later is required.
 

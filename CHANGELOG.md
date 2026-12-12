@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-12
+
+### Fixes
+
+- Restore webpack and Next.js builds with the published Carve 0.2.1 engine by reading the renamed parse result tree. Require Carve 0.2.1 or later so older locked installs cannot fail with `CarveTreeError: /: not a tree` (#47).
+
 ## 0.2.0 - 2026-12-04
 
 ### Breaking
