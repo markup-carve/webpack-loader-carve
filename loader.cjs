@@ -34,23 +34,23 @@ module.exports = function carveLoader(source) {
       }
     }
 
-    const { document, diagnostics: parseDiagnostics, suppressedDiagnostics: parseSuppressed } = carve.parseWithDiagnostics(text, {
+    const { tree, diagnostics: parseDiagnostics, suppressedDiagnostics: parseSuppressed } = carve.parseWithDiagnostics(text, {
       headingIds: carveOptions.headingIds,
       extensions: carveOptions.extensions,
       includes,
     })
-    for (const dependency of carve.includeDependencies(document)) {
+    for (const dependency of carve.includeDependencies(tree)) {
       if (dependency.read) loader.addDependency(path.resolve(options.includeRoot ?? loader.rootContext, dependency.file))
     }
 
     // Only a block on line 1 is page frontmatter (C2-B-161, C2-B-233); a later typed block is document metadata (C2-B-232).
-    const first = document.children[0]
+    const first = tree.children[0]
     const front = first?.type === 'frontmatter' && (first.pos === undefined || first.pos.startLine === 1) ? first : undefined
     const frontmatter = front ? { format: front.format, content: front.value } : null
     // Includes have already been expanded in the tree. Render that same tree so
     // the HTML, dependency list, and parse diagnostics describe one parse.
     const { includes: _ignored, ...renderOptions } = carveOptions
-    const rendered = carve.renderWithDiagnostics(document, renderOptions)
+    const rendered = carve.renderWithDiagnostics(tree, renderOptions)
     const reported = new Set()
 
     const located = (diagnostic) => {
