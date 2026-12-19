@@ -326,3 +326,11 @@ test('locates each of many repeated findings', async () => {
   assert.ok(found[1].endsWith('(line 1, column 14)'), found[1])
   assert.ok(found[7999].endsWith('(line 1, column 71996)'), found[7999])
 })
+
+test('lint checks fragment links against the heading ids the page renders', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-heading-ids-'))
+  const source = '= Top Part\n\nSee [x](#top-part).\n'
+  const { output, warnings } = await runLoader(dir, { lint: true, includes: false, carveOptions: { headingIds: 'lower' } }, source)
+  assert.match(output, /id=\\"top-part\\"/)
+  assert.deepEqual(warnings, [])
+})

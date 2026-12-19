@@ -91,7 +91,7 @@ module.exports = function carveLoader(source) {
       // Own entries only, so an id such as `__proto__` reaches the engine and is refused there.
       const rules = Object.fromEntries([...Object.entries(given), ...(lint.enabledRules ?? []).map((id) => [id, 'on'])])
       const ignored = new Set((lint.ignoredFiles ?? []).map((file) => path.resolve(loader.rootContext, file)))
-      for (const diagnostic of carve.lint(text, { includes, extensions: carveOptions.extensions, rules, platforms: lint.platforms })) {
+      for (const diagnostic of carve.lint(text, { includes, extensions: carveOptions.extensions, headingIds: carveOptions.headingIds, rules, platforms: lint.platforms })) {
         if (diagnostic.severity === 'hint' && !lint.hints) continue
         const file = diagnostic.file
           ? path.resolve(options.includeRoot ?? loader.rootContext, diagnostic.file)
