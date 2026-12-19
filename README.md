@@ -102,20 +102,38 @@ file:
 { loader: '@markup-carve/webpack-loader', options: { lint: true } }
 ```
 
-`lint` also takes an object. `enabledRules` turns on opt-in authoring rules
-through the 0.2 `rules` map, `ignoredFiles` skips files (paths relative to
-webpack's `rootContext`), and `hints: true` adds `Hint` findings such as an
-inline attribute that attaches to nothing, which are left out by default:
+`lint` also takes an object:
+
+- `rules` maps a rule id to `'on'` or `'off'`, as the engine's `lint` reads it.
+  An unknown rule id fails the build.
+- `enabledRules` is a list of rule ids to turn on. It is kept from 0.1 and wins
+  over an `'off'` for the same rule in `rules`.
+- `platforms` turns on the rules for a target platform. The one platform is
+  `github`, which reports `@name` mentions (`platform-mention-token`) and
+  `#123` issue references (`platform-issue-reference`) that GitHub would link.
+- `ignoredFiles` skips files (paths relative to webpack's `rootContext`).
+- `hints: true` adds `Hint` findings such as an inline attribute that attaches
+  to nothing, which are left out by default.
 
 ```js
 options: {
   lint: {
+    rules: {'heading-marker-mixed': 'on', 'broken-fragment-link': 'off'},
     enabledRules: ['non-descriptive-link-text'],
+    platforms: ['github'],
     ignoredFiles: ['content/vendor/legacy.crv'],
     hints: true,
   },
 }
 ```
+
+Since Carve 0.2.3, eight style rules are off unless `rules` turns them on:
+`block-opener-overindented`, `fence-closer-indented`,
+`figure-group-single-panel`, `heading-marker-mixed`,
+`list-item-block-overindented`, `plus-attach`,
+`slash-emphasis-across-lines`, and `table-column-arity`. `lint: true` does not
+report them. Some of them, such as `heading-marker-mixed`, are hints and also
+need `hints: true`.
 
 The loader requires the published `@markup-carve/carve` 0.2.3 engine or later. It imports the
 package root and its `node` entry, plus the `upgrade` entry when

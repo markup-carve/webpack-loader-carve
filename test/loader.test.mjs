@@ -257,3 +257,72 @@ test('render diagnostics past the loss cap are counted, not dropped', async () =
   assert.equal(warnings.filter((warning) => warning.includes('[destination-denied]')).length, 1)
   assert.ok(warnings.includes('2 more diagnostics were not reported'), warnings.join('\n'))
 })
+
+test('lint rules turns a style rule on and a default rule off', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-rules-'))
+  const source = '= Top\n\n# Next\n\nSee [x](#nope).\n'
+  const plain = await runLoader(dir, { lint: { hints: true }, includes: false }, source)
+  assert.ok(!plain.warnings.some((w) => w.includes('[heading-marker-mixed]')), JSON.stringify(plain.warnings))
+  assert.ok(plain.warnings.some((w) => w.includes('[broken-fragment-link]')), JSON.stringify(plain.warnings))
+
+  const rules = { 'heading-marker-mixed': 'on', 'broken-fragment-link': 'off' }
+  const { warnings } = await runLoader(dir, { lint: { rules, hints: true }, includes: false }, source)
+  assert.ok(warnings.some((w) => w.includes('[heading-marker-mixed]')), JSON.stringify(warnings))
+  assert.ok(!warnings.some((w) => w.includes('[broken-fragment-link]')), JSON.stringify(warnings))
+})
+
+test('lint enabledRules wins over an off in the rules map', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-merge-'))
+  const source = '# Top\n\nRead [click here](#Top).\n'
+  const options = { lint: { rules: { 'non-descriptive-link-text': 'off' }, enabledRules: ['non-descriptive-link-text'] }, includes: false }
+  const { warnings } = await runLoader(dir, options, source)
+  assert.ok(warnings.some((w) => w.includes('[non-descriptive-link-text]')), JSON.stringify(warnings))
+})
+
+test('lint platforms turns on the platform rules', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-platforms-'))
+  const source = 'Ping @octocat about #123.\n'
+  const plain = await runLoader(dir, { lint: true, includes: false }, source)
+  assert.deepEqual(plain.warnings, [])
+
+  const { warnings } = await runLoader(dir, { lint: { platforms: ['github'] }, includes: false }, source)
+  assert.ok(warnings.some((w) => w.includes('[platform-mention-token]')), JSON.stringify(warnings))
+  assert.ok(warnings.some((w) => w.includes('[platform-issue-reference]')), JSON.stringify(warnings))
+})
+
+test('lint refuses an unknown rule or platform instead of ignoring it', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-refuse-'))
+  await assert.rejects(runLoader(dir, { lint: { rules: { 'no-such-rule': 'on' } }, includes: false }, 'x\n'), /invalid rule no-such-rule/)
+  await assert.rejects(runLoader(dir, { lint: { platforms: ['gitlab'] }, includes: false }, 'x\n'), /platforms/)
+})
+
+test('lint reports each occurrence of a repeated finding', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-repeat-'))
+  const { warnings } = await runLoader(dir, { lint: { platforms: ['github'] }, includes: false }, 'See #123 and again #123.\n')
+  const found = warnings.filter((w) => w.includes('[platform-issue-reference]'))
+  assert.deepEqual(found.map((w) => w.slice(w.indexOf('(line'))), ['(line 1, column 5)', '(line 1, column 20)'])
+})
+
+test('lint refuses a rules value that is not a plain object and a __proto__ rule id', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-shape-'))
+  const rules = new Map([['broken-fragment-link', 'off']])
+  await assert.rejects(runLoader(dir, { lint: { rules }, includes: false }, 'x\n'), /lint\.rules must be an object/)
+  await assert.rejects(runLoader(dir, { lint: { enabledRules: ['__proto__'] }, includes: false }, 'x\n'), /invalid rule __proto__/)
+})
+
+test('lint refuses a null rules value and a rule setting other than on or off', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-values-'))
+  await assert.rejects(runLoader(dir, { lint: { rules: null }, includes: false }, 'x\n'), /lint\.rules must be an object/)
+  const options = { lint: { rules: { 'broken-fragment-link': 'error' }, enabledRules: ['broken-fragment-link'] }, includes: false }
+  await assert.rejects(runLoader(dir, options, 'x\n'), /lint\.rules must be an object/)
+})
+
+test('locates each of many repeated findings', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-many-'))
+  const source = `${'ä 😀 #123 '.repeat(8000)}\n`
+  const { warnings } = await runLoader(dir, { lint: { platforms: ['github'] }, includes: false }, source)
+  const found = warnings.filter((w) => w.includes('[platform-issue-reference]'))
+  assert.equal(found.length, 8000)
+  assert.ok(found[1].endsWith('(line 1, column 14)'), found[1])
+  assert.ok(found[7999].endsWith('(line 1, column 71996)'), found[7999])
+})

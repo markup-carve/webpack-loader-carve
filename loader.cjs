@@ -52,6 +52,12 @@ module.exports = function carveLoader(source) {
     const { includes: _ignored, ...renderOptions } = carveOptions
     const rendered = carve.renderWithDiagnostics(tree, renderOptions)
     const reported = new Set()
+    const scanners = new Map()
+    const positionIn = (input, byteOffset) => {
+      let scanner = scanners.get(input)
+      if (!scanner) scanners.set(input, scanner = positionScanner(input))
+      return scanner(byteOffset)
+    }
 
     const located = (diagnostic) => {
       const file = diagnostic.file
@@ -60,17 +66,13 @@ module.exports = function carveLoader(source) {
       const named = file !== loader.resourcePath ? `${file}, ` : ''
       const input = sourceTexts.get(file)
       if (!diagnostic.range || input === undefined) return `${diagnostic.message} [${diagnostic.code}]`
-      const offset = carve.stringOffsetOfByte(input, diagnostic.range.startOffset)
-      const before = input.slice(0, offset)
-      const line = before.split('\n').length
-      // C2-A-141 columns count Unicode code points, while JavaScript slices
-      // and stringOffsetOfByte use UTF-16 code units.
-      const column = [...before.slice(before.lastIndexOf('\n') + 1)].length + 1
+      const { line, column } = positionIn(input, diagnostic.range.startOffset)
       return `${diagnostic.message} [${diagnostic.code}] (${named}line ${line}, column ${column})`
     }
-    const emit = (diagnostic) => {
-      // The render pass repeats parse findings over a wider range, so a finding with a tree path is keyed without it.
-      const key = `${diagnostic.path ?? ''}\0${diagnostic.file ?? ''}\0${diagnostic.code}\0${diagnostic.message}\0${diagnostic.path === undefined ? diagnostic.range?.startOffset ?? '' : ''}`
+    const keyOf = (diagnostic, offset) => `${diagnostic.path ?? ''}\0${diagnostic.file ?? ''}\0${diagnostic.code}\0${diagnostic.message}\0${offset}`
+    // The render pass repeats parse findings over a wider range, so a finding with a tree path is keyed without it.
+    const keyed = (diagnostic) => keyOf(diagnostic, diagnostic.path === undefined ? diagnostic.range?.startOffset ?? '' : '')
+    const emit = (diagnostic, key = keyed(diagnostic)) => {
       if (reported.has(key)) return
       reported.add(key)
       loader.emitWarning(new Error(located(diagnostic)))
@@ -81,15 +83,22 @@ module.exports = function carveLoader(source) {
 
     if (options.lint) {
       const lint = options.lint === true ? {} : options.lint
-      const rules = Object.fromEntries((lint.enabledRules ?? []).map((id) => [id, 'on']))
+      const given = lint.rules === undefined ? {} : lint.rules
+      const proto = given !== null && typeof given === 'object' ? Object.getPrototypeOf(given) : undefined
+      if ((proto !== Object.prototype && proto !== null) || Object.values(given).some((value) => value !== 'on' && value !== 'off')) {
+        throw new Error('lint.rules must be an object mapping rule ids to "on" or "off"')
+      }
+      // Own entries only, so an id such as `__proto__` reaches the engine and is refused there.
+      const rules = Object.fromEntries([...Object.entries(given), ...(lint.enabledRules ?? []).map((id) => [id, 'on'])])
       const ignored = new Set((lint.ignoredFiles ?? []).map((file) => path.resolve(loader.rootContext, file)))
-      for (const diagnostic of carve.lint(text, { includes, extensions: carveOptions.extensions, rules })) {
+      for (const diagnostic of carve.lint(text, { includes, extensions: carveOptions.extensions, rules, platforms: lint.platforms })) {
         if (diagnostic.severity === 'hint' && !lint.hints) continue
         const file = diagnostic.file
           ? path.resolve(options.includeRoot ?? loader.rootContext, diagnostic.file)
           : loader.resourcePath
-        if (ignored.has(file)) continue
-        emit(diagnostic)
+        // Lint repeats parse findings, which are already out; its own findings are one per occurrence.
+        if (ignored.has(file) || reported.has(keyed(diagnostic))) continue
+        emit(diagnostic, keyOf(diagnostic, `lint ${diagnostic.range?.startOffset ?? ''}`))
       }
     }
 
@@ -111,3 +120,43 @@ module.exports = function carveLoader(source) {
 }
 
 module.exports.raw = false
+
+const CHECKPOINT_BYTES = 65536
+
+/**
+ * Line and column of UTF-8 byte offsets in `input` (C2-A-141: columns count
+ * code points, lines end at `\n`). Lookups resume from the last one or from a
+ * sparse checkpoint, so many findings cost one pass and little memory.
+ */
+function positionScanner(input) {
+  const checkpoints = [{ byte: 0, index: 0, line: 1, column: 1 }]
+  let cursor = checkpoints[0]
+  return (target) => {
+    let at = cursor
+    if (at.byte > target) {
+      let low = 0
+      let high = checkpoints.length - 1
+      while (low < high) {
+        const middle = (low + high + 1) >>> 1
+        if (checkpoints[middle].byte <= target) low = middle
+        else high = middle - 1
+      }
+      at = checkpoints[low]
+    }
+    let { byte, index, line, column } = at
+    while (byte < target && index < input.length) {
+      const code = input.codePointAt(index)
+      index += code > 0xffff ? 2 : 1
+      byte += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+      if (code === 10) {
+        line += 1
+        column = 1
+      } else {
+        column += 1
+      }
+      if (byte >= checkpoints[checkpoints.length - 1].byte + CHECKPOINT_BYTES) checkpoints.push({ byte, index, line, column })
+    }
+    cursor = { byte, index, line, column }
+    return { line, column }
+  }
+}
