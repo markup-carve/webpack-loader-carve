@@ -295,3 +295,17 @@ test('lint refuses an unknown rule or platform instead of ignoring it', async ()
   await assert.rejects(runLoader(dir, { lint: { rules: { 'no-such-rule': 'on' } }, includes: false }, 'x\n'), /invalid rule no-such-rule/)
   await assert.rejects(runLoader(dir, { lint: { platforms: ['gitlab'] }, includes: false }, 'x\n'), /platforms/)
 })
+
+test('lint reports each occurrence of a repeated finding', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-repeat-'))
+  const { warnings } = await runLoader(dir, { lint: { platforms: ['github'] }, includes: false }, 'See #123 and again #123.\n')
+  const found = warnings.filter((w) => w.includes('[platform-issue-reference]'))
+  assert.deepEqual(found.map((w) => w.slice(w.indexOf('(line'))), ['(line 1, column 5)', '(line 1, column 20)'])
+})
+
+test('lint refuses a rules value that is not a plain object and a __proto__ rule id', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-shape-'))
+  const rules = new Map([['broken-fragment-link', 'off']])
+  await assert.rejects(runLoader(dir, { lint: { rules }, includes: false }, 'x\n'), /lint\.rules must be an object/)
+  await assert.rejects(runLoader(dir, { lint: { enabledRules: ['__proto__'] }, includes: false }, 'x\n'), /invalid rule __proto__/)
+})

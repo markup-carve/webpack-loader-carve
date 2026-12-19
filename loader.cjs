@@ -68,9 +68,10 @@ module.exports = function carveLoader(source) {
       const column = [...before.slice(before.lastIndexOf('\n') + 1)].length + 1
       return `${diagnostic.message} [${diagnostic.code}] (${named}line ${line}, column ${column})`
     }
-    const emit = (diagnostic) => {
-      // The render pass repeats parse findings over a wider range, so a finding with a tree path is keyed without it.
-      const key = `${diagnostic.path ?? ''}\0${diagnostic.file ?? ''}\0${diagnostic.code}\0${diagnostic.message}\0${diagnostic.path === undefined ? diagnostic.range?.startOffset ?? '' : ''}`
+    const keyOf = (diagnostic, offset) => `${diagnostic.path ?? ''}\0${diagnostic.file ?? ''}\0${diagnostic.code}\0${diagnostic.message}\0${offset}`
+    // The render pass repeats parse findings over a wider range, so a finding with a tree path is keyed without it.
+    const keyed = (diagnostic) => keyOf(diagnostic, diagnostic.path === undefined ? diagnostic.range?.startOffset ?? '' : '')
+    const emit = (diagnostic, key = keyed(diagnostic)) => {
       if (reported.has(key)) return
       reported.add(key)
       loader.emitWarning(new Error(located(diagnostic)))
@@ -81,16 +82,20 @@ module.exports = function carveLoader(source) {
 
     if (options.lint) {
       const lint = options.lint === true ? {} : options.lint
-      const rules = { ...lint.rules }
-      for (const id of lint.enabledRules ?? []) rules[id] = 'on'
+      const given = lint.rules ?? {}
+      const proto = given !== null && typeof given === 'object' ? Object.getPrototypeOf(given) : undefined
+      if (proto !== Object.prototype && proto !== null) throw new Error('lint.rules must be an object mapping rule ids to "on" or "off"')
+      // Own entries only, so an id such as `__proto__` reaches the engine and is refused there.
+      const rules = Object.fromEntries([...Object.entries(given), ...(lint.enabledRules ?? []).map((id) => [id, 'on'])])
       const ignored = new Set((lint.ignoredFiles ?? []).map((file) => path.resolve(loader.rootContext, file)))
       for (const diagnostic of carve.lint(text, { includes, extensions: carveOptions.extensions, rules, platforms: lint.platforms })) {
         if (diagnostic.severity === 'hint' && !lint.hints) continue
         const file = diagnostic.file
           ? path.resolve(options.includeRoot ?? loader.rootContext, diagnostic.file)
           : loader.resourcePath
-        if (ignored.has(file)) continue
-        emit(diagnostic)
+        // Lint repeats parse findings, which are already out; its own findings are one per occurrence.
+        if (ignored.has(file) || reported.has(keyed(diagnostic))) continue
+        emit(diagnostic, keyOf(diagnostic, `lint ${diagnostic.range?.startOffset ?? ''}`))
       }
     }
 
