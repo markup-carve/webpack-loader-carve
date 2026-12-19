@@ -52,13 +52,11 @@ module.exports = function carveLoader(source) {
     const { includes: _ignored, ...renderOptions } = carveOptions
     const rendered = carve.renderWithDiagnostics(tree, renderOptions)
     const reported = new Set()
-    const indexes = new Map()
+    const scanners = new Map()
     const positionIn = (input, byteOffset) => {
-      let index = indexes.get(input)
-      if (!index) indexes.set(input, index = positionIndex(input))
-      const at = lowerBound(index.bytes, byteOffset)
-      const line = upperBound(index.lines, at)
-      return { line, column: at - index.lines[line - 1] + 1 }
+      let scanner = scanners.get(input)
+      if (!scanner) scanners.set(input, scanner = positionScanner(input))
+      return scanner(byteOffset)
     }
 
     const located = (diagnostic) => {
@@ -123,44 +121,42 @@ module.exports = function carveLoader(source) {
 
 module.exports.raw = false
 
+const CHECKPOINT_BYTES = 65536
+
 /**
- * The UTF-8 byte offset of each code point and the code point index of each
- * line start, so a diagnostic is located without rescanning the source.
- * C2-A-141 columns count code points; lines end at `\n`.
+ * Line and column of UTF-8 byte offsets in `input` (C2-A-141: columns count
+ * code points, lines end at `\n`). Lookups resume from the last one or from a
+ * sparse checkpoint, so many findings cost one pass and little memory.
  */
-function positionIndex(input) {
-  const bytes = []
-  const lines = [0]
-  let byte = 0
-  for (const char of input) {
-    bytes.push(byte)
-    const code = char.codePointAt(0)
-    byte += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
-    if (char === '\n') lines.push(bytes.length)
+function positionScanner(input) {
+  const checkpoints = [{ byte: 0, index: 0, line: 1, column: 1 }]
+  let cursor = checkpoints[0]
+  return (target) => {
+    let at = cursor
+    if (at.byte > target) {
+      let low = 0
+      let high = checkpoints.length - 1
+      while (low < high) {
+        const middle = (low + high + 1) >>> 1
+        if (checkpoints[middle].byte <= target) low = middle
+        else high = middle - 1
+      }
+      at = checkpoints[low]
+    }
+    let { byte, index, line, column } = at
+    while (byte < target && index < input.length) {
+      const code = input.codePointAt(index)
+      index += code > 0xffff ? 2 : 1
+      byte += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+      if (code === 10) {
+        line += 1
+        column = 1
+      } else {
+        column += 1
+      }
+      if (byte >= checkpoints[checkpoints.length - 1].byte + CHECKPOINT_BYTES) checkpoints.push({ byte, index, line, column })
+    }
+    cursor = { byte, index, line, column }
+    return { line, column }
   }
-  return { bytes, lines }
-}
-
-/** The first index whose value is at least `value`. */
-function lowerBound(values, value) {
-  let low = 0
-  let high = values.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if (values[middle] < value) low = middle + 1
-    else high = middle
-  }
-  return low
-}
-
-/** The number of values that are at most `value`. */
-function upperBound(values, value) {
-  let low = 0
-  let high = values.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if (values[middle] <= value) low = middle + 1
-    else high = middle
-  }
-  return low
 }
