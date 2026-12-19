@@ -309,3 +309,21 @@ test('lint refuses a rules value that is not a plain object and a __proto__ rule
   await assert.rejects(runLoader(dir, { lint: { rules }, includes: false }, 'x\n'), /lint\.rules must be an object/)
   await assert.rejects(runLoader(dir, { lint: { enabledRules: ['__proto__'] }, includes: false }, 'x\n'), /invalid rule __proto__/)
 })
+
+test('lint refuses a null rules value and a rule setting other than on or off', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-values-'))
+  await assert.rejects(runLoader(dir, { lint: { rules: null }, includes: false }, 'x\n'), /lint\.rules must be an object/)
+  const options = { lint: { rules: { 'broken-fragment-link': 'error' }, enabledRules: ['broken-fragment-link'] }, includes: false }
+  await assert.rejects(runLoader(dir, options, 'x\n'), /lint\.rules must be an object/)
+})
+
+test('locating many repeated findings stays linear', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-many-'))
+  const source = `${'ä 😀 #123 '.repeat(8000)}\n`
+  const started = performance.now()
+  const { warnings } = await runLoader(dir, { lint: { platforms: ['github'] }, includes: false }, source)
+  const found = warnings.filter((w) => w.includes('[platform-issue-reference]'))
+  assert.equal(found.length, 8000)
+  assert.ok(found[1].endsWith('(line 1, column 14)'), found[1])
+  assert.ok(performance.now() - started < 2000, `${performance.now() - started} ms`)
+})

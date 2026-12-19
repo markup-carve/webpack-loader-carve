@@ -52,6 +52,14 @@ module.exports = function carveLoader(source) {
     const { includes: _ignored, ...renderOptions } = carveOptions
     const rendered = carve.renderWithDiagnostics(tree, renderOptions)
     const reported = new Set()
+    const indexes = new Map()
+    const positionIn = (input, byteOffset) => {
+      let index = indexes.get(input)
+      if (!index) indexes.set(input, index = positionIndex(input))
+      const at = lowerBound(index.bytes, byteOffset)
+      const line = upperBound(index.lines, at)
+      return { line, column: at - index.lines[line - 1] + 1 }
+    }
 
     const located = (diagnostic) => {
       const file = diagnostic.file
@@ -60,12 +68,7 @@ module.exports = function carveLoader(source) {
       const named = file !== loader.resourcePath ? `${file}, ` : ''
       const input = sourceTexts.get(file)
       if (!diagnostic.range || input === undefined) return `${diagnostic.message} [${diagnostic.code}]`
-      const offset = carve.stringOffsetOfByte(input, diagnostic.range.startOffset)
-      const before = input.slice(0, offset)
-      const line = before.split('\n').length
-      // C2-A-141 columns count Unicode code points, while JavaScript slices
-      // and stringOffsetOfByte use UTF-16 code units.
-      const column = [...before.slice(before.lastIndexOf('\n') + 1)].length + 1
+      const { line, column } = positionIn(input, diagnostic.range.startOffset)
       return `${diagnostic.message} [${diagnostic.code}] (${named}line ${line}, column ${column})`
     }
     const keyOf = (diagnostic, offset) => `${diagnostic.path ?? ''}\0${diagnostic.file ?? ''}\0${diagnostic.code}\0${diagnostic.message}\0${offset}`
@@ -82,9 +85,11 @@ module.exports = function carveLoader(source) {
 
     if (options.lint) {
       const lint = options.lint === true ? {} : options.lint
-      const given = lint.rules ?? {}
+      const given = lint.rules === undefined ? {} : lint.rules
       const proto = given !== null && typeof given === 'object' ? Object.getPrototypeOf(given) : undefined
-      if (proto !== Object.prototype && proto !== null) throw new Error('lint.rules must be an object mapping rule ids to "on" or "off"')
+      if ((proto !== Object.prototype && proto !== null) || Object.values(given).some((value) => value !== 'on' && value !== 'off')) {
+        throw new Error('lint.rules must be an object mapping rule ids to "on" or "off"')
+      }
       // Own entries only, so an id such as `__proto__` reaches the engine and is refused there.
       const rules = Object.fromEntries([...Object.entries(given), ...(lint.enabledRules ?? []).map((id) => [id, 'on'])])
       const ignored = new Set((lint.ignoredFiles ?? []).map((file) => path.resolve(loader.rootContext, file)))
@@ -117,3 +122,45 @@ module.exports = function carveLoader(source) {
 }
 
 module.exports.raw = false
+
+/**
+ * The UTF-8 byte offset of each code point and the code point index of each
+ * line start, so a diagnostic is located without rescanning the source.
+ * C2-A-141 columns count code points; lines end at `\n`.
+ */
+function positionIndex(input) {
+  const bytes = []
+  const lines = [0]
+  let byte = 0
+  for (const char of input) {
+    bytes.push(byte)
+    const code = char.codePointAt(0)
+    byte += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+    if (char === '\n') lines.push(bytes.length)
+  }
+  return { bytes, lines }
+}
+
+/** The first index whose value is at least `value`. */
+function lowerBound(values, value) {
+  let low = 0
+  let high = values.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (values[middle] < value) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/** The number of values that are at most `value`. */
+function upperBound(values, value) {
+  let low = 0
+  let high = values.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (values[middle] <= value) low = middle + 1
+    else high = middle
+  }
+  return low
+}
