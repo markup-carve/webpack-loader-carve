@@ -81,9 +81,10 @@ module.exports = function carveLoader(source) {
 
     if (options.lint) {
       const lint = options.lint === true ? {} : options.lint
-      const rules = Object.fromEntries((lint.enabledRules ?? []).map((id) => [id, 'on']))
+      const rules = { ...lint.rules }
+      for (const id of lint.enabledRules ?? []) rules[id] = 'on'
       const ignored = new Set((lint.ignoredFiles ?? []).map((file) => path.resolve(loader.rootContext, file)))
-      for (const diagnostic of carve.lint(text, { includes, extensions: carveOptions.extensions, rules })) {
+      for (const diagnostic of carve.lint(text, { includes, extensions: carveOptions.extensions, rules, platforms: lint.platforms })) {
         if (diagnostic.severity === 'hint' && !lint.hints) continue
         const file = diagnostic.file
           ? path.resolve(options.includeRoot ?? loader.rootContext, diagnostic.file)

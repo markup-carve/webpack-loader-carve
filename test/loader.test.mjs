@@ -257,3 +257,41 @@ test('render diagnostics past the loss cap are counted, not dropped', async () =
   assert.equal(warnings.filter((warning) => warning.includes('[destination-denied]')).length, 1)
   assert.ok(warnings.includes('2 more diagnostics were not reported'), warnings.join('\n'))
 })
+
+test('lint rules turns a style rule on and a default rule off', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-rules-'))
+  const source = '= Top\n\n# Next\n\nSee [x](#nope).\n'
+  const plain = await runLoader(dir, { lint: { hints: true }, includes: false }, source)
+  assert.ok(!plain.warnings.some((w) => w.includes('[heading-marker-mixed]')), JSON.stringify(plain.warnings))
+  assert.ok(plain.warnings.some((w) => w.includes('[broken-fragment-link]')), JSON.stringify(plain.warnings))
+
+  const rules = { 'heading-marker-mixed': 'on', 'broken-fragment-link': 'off' }
+  const { warnings } = await runLoader(dir, { lint: { rules, hints: true }, includes: false }, source)
+  assert.ok(warnings.some((w) => w.includes('[heading-marker-mixed]')), JSON.stringify(warnings))
+  assert.ok(!warnings.some((w) => w.includes('[broken-fragment-link]')), JSON.stringify(warnings))
+})
+
+test('lint enabledRules wins over an off in the rules map', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-merge-'))
+  const source = '# Top\n\nRead [click here](#Top).\n'
+  const options = { lint: { rules: { 'non-descriptive-link-text': 'off' }, enabledRules: ['non-descriptive-link-text'] }, includes: false }
+  const { warnings } = await runLoader(dir, options, source)
+  assert.ok(warnings.some((w) => w.includes('[non-descriptive-link-text]')), JSON.stringify(warnings))
+})
+
+test('lint platforms turns on the platform rules', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-platforms-'))
+  const source = 'Ping @octocat about #123.\n'
+  const plain = await runLoader(dir, { lint: true, includes: false }, source)
+  assert.deepEqual(plain.warnings, [])
+
+  const { warnings } = await runLoader(dir, { lint: { platforms: ['github'] }, includes: false }, source)
+  assert.ok(warnings.some((w) => w.includes('[platform-mention-token]')), JSON.stringify(warnings))
+  assert.ok(warnings.some((w) => w.includes('[platform-issue-reference]')), JSON.stringify(warnings))
+})
+
+test('lint refuses an unknown rule or platform instead of ignoring it', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-refuse-'))
+  await assert.rejects(runLoader(dir, { lint: { rules: { 'no-such-rule': 'on' } }, includes: false }, 'x\n'), /invalid rule no-such-rule/)
+  await assert.rejects(runLoader(dir, { lint: { platforms: ['gitlab'] }, includes: false }, 'x\n'), /platforms/)
+})
