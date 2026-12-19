@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-19
+
+### Fixes
+
+- Report every occurrence of a repeated lint finding; a second `#123` in the same paragraph was dropped. Diagnostic lines and columns are found without rescanning the file for each warning (#50).
+- Lint checks fragment links against the heading ids set by `carveOptions.headingIds`, so a link to a `lower` id the page renders is no longer reported as broken (#51).
+
+### Improvements
+
+- `lint.rules` maps rule ids to `'on'` or `'off'`, and `lint.platforms: ['github']` turns on the GitHub mention and issue-reference rules. A malformed `rules` value or an unknown rule fails the build. `enabledRules` keeps working (#50).
+- Requires `@markup-carve/carve` 0.2.3. Eight style lint rules are now off unless `lint.rules` turns them on (#49).
+
 ## 0.2.1 - 2026-12-12
 
 ### Fixes
