@@ -167,7 +167,6 @@ function inputFileResolver({ fs, _compilation: compilation }, root, diskResolver
     }
   }
   const base = canonical(root)
-  refresh(base)
   try {
     fs.statSync(base)
   } catch {
