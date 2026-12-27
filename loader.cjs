@@ -16,17 +16,12 @@ module.exports = function carveLoader(source) {
     const text = source.toString()
     const carveOptions = { rawHtml: false, ...(options.carveOptions ?? {}) }
     const sourceTexts = new Map([[loader.resourcePath, text]])
-    const limits = carveOptions.includes ?? {}
-    if (typeof limits !== 'object' || 'resolver' in limits || 'file' in limits) {
-      throw new Error('carveOptions.includes takes only the limits depth, bytes and maxDiagnostics; the loader sets the resolver and the file')
-    }
     let includes
     if (options.includes ?? true) {
       const root = options.includeRoot ?? loader.rootContext
       if (!path.isAbsolute(root)) throw new Error('includeRoot must be an absolute path')
       const resolve = node.fileSystemResolver(root)
       includes = {
-        ...limits,
         file: path.relative(root, loader.resourcePath).split(path.sep).join('/'),
         resolver(request) {
           const answer = resolve(request)

@@ -79,29 +79,3 @@ test('watch mode rebuilds the page when a missing include is created', { timeout
   })
   assert.deepEqual(rebuilt.warnings, [])
 })
-
-test('carveOptions.includes.depth limits the nesting', async (t) => {
-  const files = { 'page.crv': '{{ a.crv }}\n', 'a.crv': '{{ b.crv }}\n', 'b.crv': 'Deep.\n' }
-  const { output, warnings } = await build(t, files, { carveOptions: { includes: { depth: 1 } } })
-  assert.match(output, /<p>\{\{ b\.crv \}\}<\/p>/)
-  assert.deepEqual(warnings.map((w) => w.match(/\[([a-z-]+)\]/)[1]).sort(), ['include-depth', 'include-unresolved'])
-})
-
-test('carveOptions.includes.bytes and maxDiagnostics reach the engine', async (t) => {
-  const small = await build(t, { 'page.crv': '{{ a.crv }}\n', 'a.crv': 'Text.\n' }, { carveOptions: { includes: { bytes: 1 } } })
-  assert.ok(small.warnings.some((w) => w.includes('the size cap of 1 bytes. [include-budget]')), JSON.stringify(small.warnings))
-
-  const capped = await build(t, { 'page.crv': '{{ x }}\n\n{{ y }}\n' }, { carveOptions: { includes: { maxDiagnostics: 1 } } })
-  assert.equal(capped.warnings.filter((w) => w.includes('[include-not-found]')).length, 1)
-  assert.ok(capped.warnings.some((w) => w.endsWith('1 more diagnostics were not reported')), JSON.stringify(capped.warnings))
-})
-
-test('carveOptions.includes refuses what the loader cannot pass on', async (t) => {
-  const files = { 'page.crv': 'Text.\n' }
-  for (const includes of [() => ({ error: 'not-found' }), false, { file: 'x.crv' }, { resolver() {} }]) {
-    const { errors } = await build(t, files, { carveOptions: { includes } })
-    assert.match(errors[0], /carveOptions\.includes takes only the limits depth, bytes and maxDiagnostics/)
-  }
-  assert.match((await build(t, files, { carveOptions: { includes: { deep: 1 } } })).errors[0], /unknown field deep/)
-  assert.deepEqual((await build(t, files, { carveOptions: { includes: null } })).errors, [])
-})
