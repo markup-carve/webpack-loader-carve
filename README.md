@@ -69,8 +69,9 @@ escape webpack's `rootContext`. Set `includes: false` to leave directives
 literal, or set `includeRoot` to another
 absolute containment root. Included files are registered as webpack
 dependencies and trigger rebuilds when they change. So does a missing file
-inside the root when it is created. They are read through webpack's input
-filesystem, so generated or overlaid files are included as they are imported.
+inside the root when it is created, also when the include names a symlink to it.
+They are read through webpack's input filesystem, so generated or overlaid files
+are included as they are imported.
 
 `carveOptions.includes` lowers the engine's include limits: `depth` (nesting,
 16), `bytes` (total size of the included texts, 8388608) and `maxDiagnostics`

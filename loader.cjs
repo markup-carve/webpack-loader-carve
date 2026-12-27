@@ -24,7 +24,8 @@ module.exports = function carveLoader(source) {
     if (options.includes ?? true) {
       const root = options.includeRoot ?? loader.rootContext
       if (!path.isAbsolute(root)) throw new Error('includeRoot must be an absolute path')
-      const resolve = inputFileResolver(loader, root, node.fileSystemResolver) ?? node.fileSystemResolver(root)
+      const { resolve, missingPaths } = inputFileResolver(loader, root, node.fileSystemResolver)
+        ?? { resolve: node.fileSystemResolver(root), missingPaths: (file) => [file] }
       includes = {
         ...limits,
         file: path.relative(root, loader.resourcePath).split(path.sep).join('/'),
@@ -36,7 +37,7 @@ module.exports = function carveLoader(source) {
             if (file !== loader.resourcePath) sourceTexts.set(file, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
           } else if (answer.error !== 'outside-root') {
             const file = path.resolve(root, path.dirname(request.from), request.path)
-            if (answer.error === 'not-found') loader.addMissingDependency(file)
+            if (answer.error === 'not-found') for (const missing of missingPaths(file)) loader.addMissingDependency(missing)
             else loader.addDependency(file)
           }
           return answer
@@ -192,11 +193,43 @@ function inputFileResolver({ fs, _compilation: compilation }, root, diskResolver
     } catch { /* the root is not on disk */ }
     return Buffer.alloc(INCLUDE_BYTES + 1, ' ')
   }
-  return (request) => {
+  const isOutside = (relative) => path.isAbsolute(relative) || relative.split(path.sep)[0] === '..'
+  const linkWithoutTarget = (file) => {
+    for (let at = file, last; at !== last; last = at, at = path.dirname(at)) {
+      let target
+      try {
+        target = fs.readlinkSync(at, {})
+      } catch (error) {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue
+        return undefined
+      }
+      try {
+        real(at)
+        return undefined
+      } catch {
+        return { link: at, target }
+      }
+    }
+    return undefined
+  }
+  // Each link without a target on the way, then the path in the root that they lead to. The path below such a link
+  // stays out: webpack's watcher spins on it.
+  const missingPaths = (file) => {
+    const paths = new Set()
+    let next = file
+    for (let found = linkWithoutTarget(next); found; found = linkWithoutTarget(next)) {
+      if (paths.has(found.link)) return paths
+      paths.add(found.link)
+      next = path.resolve(canonical(path.dirname(found.link)), found.target, path.relative(found.link, next))
+      if (isOutside(path.relative(base, canonical(next)))) return paths
+    }
+    return paths.add(next)
+  }
+  const resolve = (request) => {
     if (/^[a-z]+:/i.test(request.path)) return { error: 'outside-root' }
     const target = canonical(path.resolve(base, path.dirname(request.from), request.path))
     const relative = path.relative(base, target)
-    if (path.isAbsolute(relative) || relative.split(path.sep)[0] === '..') return { error: 'outside-root' }
+    if (isOutside(relative)) return { error: 'outside-root' }
     refresh(target)
     try {
       const stat = fs.statSync(target)
@@ -207,6 +240,7 @@ function inputFileResolver({ fs, _compilation: compilation }, root, diskResolver
       return { error: error.code === 'ENOENT' || error.code === 'ENOTDIR' ? 'not-found' : 'unreadable' }
     }
   }
+  return { resolve, missingPaths }
 }
 
 const CHECKPOINT_BYTES = 65536

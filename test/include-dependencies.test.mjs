@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, realpath, rm, utimes, writeFile } from 'node:fs/promises'
+import { lutimes, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -64,20 +64,63 @@ test('an include outside the root is not watched', async (t) => {
   }
 })
 
-test('watch mode rebuilds the page when a missing include is created', { timeout: 10000 }, async (t) => {
-  const { dir, compiler } = await project(t, { 'page.crv': '{{ gone.crv }}\n' })
+/** Watches the page, runs `create` after the first build and returns the build that has its text. */
+async function rebuilt(t, { dir, compiler }, create, links = []) {
   // A file as new as the first build is rebuilt once anyway, which would hide a missing watch.
-  await utimes(path.join(dir, 'page.crv'), 1, 1)
-  const rebuilt = await new Promise((resolve, reject) => {
+  for (const file of ['page.crv', ...links]) await lutimes(path.join(dir, file), 1, 1)
+  return new Promise((resolve, reject) => {
     let builds = 0
     const watching = compiler.watch({ aggregateTimeout: 20 }, (error, stats) => {
       if (error) return reject(error)
-      if (++builds === 1) return writeFile(path.join(dir, 'gone.crv'), 'Now here.\n')
+      // The watch starts after this call, and a file from before its start would be noticed in any case.
+      if (++builds === 1) return void setTimeout(() => create().catch(reject), 300)
       if (result(stats).output.includes('Now here.')) watching.close(() => resolve(result(stats)))
     })
     t.after(() => new Promise((done) => watching.close(done)))
   })
-  assert.deepEqual(rebuilt.warnings, [])
+}
+
+test('watch mode rebuilds the page when a missing include is created', { timeout: 10000 }, async (t) => {
+  const { dir, compiler } = await project(t, { 'page.crv': '{{ gone.crv }}\n' })
+  const { warnings } = await rebuilt(t, { dir, compiler }, () => writeFile(path.join(dir, 'gone.crv'), 'Now here.\n'))
+  assert.deepEqual(warnings, [])
+})
+
+for (const [name, links, include] of [
+  ['link', { 'link.crv': 'real/gone.crv' }, 'link.crv'],
+  ['chain of links', { 'link.crv': 'real/next.crv', 'real/next.crv': 'gone.crv' }, 'link.crv'],
+  ['linked folder', { alias: 'real/new' }, 'alias/gone.crv'],
+]) {
+  test(`watch mode rebuilds the page when the missing target of a ${name} is created`, { timeout: 10000 }, async (t) => {
+    const { dir, compiler } = await project(t, { 'page.crv': `{{ ${include} }}\n`, 'real/x': '' })
+    for (const [link, target] of Object.entries(links)) await symlink(target, path.join(dir, link))
+    const { warnings } = await rebuilt(t, { dir, compiler }, async () => {
+      const file = path.join(dir, 'real', name === 'linked folder' ? 'new/gone.crv' : 'gone.crv')
+      await mkdir(path.dirname(file), { recursive: true })
+      await writeFile(file, 'Now here.\n')
+    }, Object.keys(links))
+    assert.deepEqual(warnings, [])
+  })
+}
+
+test('the missing target of a link is watched only inside the root', async (t) => {
+  const { dir, compiler } = await project(t, { 'page.crv': '{{ out.crv }}\n\n{{ alias/up.crv }}\n', 'real/deep/x': '' })
+  await symlink('../outside.crv', path.join(dir, 'out.crv'))
+  await symlink('real/deep', path.join(dir, 'alias'))
+  await symlink('../gone.crv', path.join(dir, 'real', 'deep', 'up.crv'))
+  const stats = await new Promise((resolve, reject) => compiler.run((error, value) => (error ? reject(error) : resolve(value))))
+  const { missing } = result(stats)
+  assert.ok(missing.has(path.join(dir, 'out.crv')))
+  assert.ok(!missing.has(path.join(dir, '..', 'outside.crv')))
+  assert.ok(missing.has(path.join(dir, 'real', 'gone.crv')))
+})
+
+test('links without a target that lead back to themselves end the search', async (t) => {
+  const { dir, compiler } = await project(t, { 'page.crv': '{{ loop }}\n', 'real/x': '' })
+  await symlink('real/new', path.join(dir, 'alias'))
+  await symlink('alias/../loop/deeper', path.join(dir, 'loop'))
+  const stats = await new Promise((resolve, reject) => compiler.run((error, value) => (error ? reject(error) : resolve(value))))
+  assert.ok(result(stats).missing.has(path.join(dir, 'loop')))
 })
 
 test('carveOptions.includes.depth limits the nesting', async (t) => {
