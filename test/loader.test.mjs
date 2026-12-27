@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import test from 'node:test'
+import test, { after } from 'node:test'
 import webpack from 'webpack'
 
 const root = path.resolve(import.meta.dirname, '..')
+const scratch = await mkdtemp(path.join(tmpdir(), 'webpack-carve-loader-'))
+after(() => rm(scratch, { recursive: true, force: true }))
 
 test('a real webpack build imports rendered HTML and metadata', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-'))
   await writeFile(path.join(dir, 'page.crv'), '---\ntitle: Loader\n---\n\n# Hello\n\nA *strong* result.\n')
   await writeFile(path.join(dir, 'index.js'), "export {default, source, frontmatter} from './page.crv'\n")
 
@@ -37,7 +39,7 @@ test('a real webpack build imports rendered HTML and metadata', async () => {
 })
 
 test('a build expands an include relative to its document', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-include-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-include-'))
   await writeFile(path.join(dir, 'shared.crv'), 'Included text.')
   await writeFile(path.join(dir, 'page.crv'), '{{ shared.crv }}')
   await writeFile(path.join(dir, 'index.js'), "export {default} from './page.crv'\n")
@@ -59,7 +61,7 @@ test('a build expands an include relative to its document', async () => {
 })
 
 test('refuses a relative include root instead of rooting it at the cwd', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-relroot-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-relroot-'))
   const { default: carveLoader } = await import(pathToFileURL(path.join(root, 'loader.cjs')).href)
 
   const error = await new Promise((resolve) => {
@@ -95,7 +97,7 @@ async function runLoader(dir, options, source) {
 }
 
 test('a build includes only the named region of a file', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-region-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-region-'))
   await writeFile(path.join(dir, 'shared.crv'), 'Before.\n\n%% #region intro\nInside the region.\n%% #endregion\n\nAfter.\n')
   await writeFile(path.join(dir, 'page.crv'), '{{ shared.crv @region:intro }}')
   await writeFile(path.join(dir, 'index.js'), "export {default} from './page.crv'\n")
@@ -118,7 +120,7 @@ test('a build includes only the named region of a file', async () => {
 })
 
 test('includes a named region of a source file as a code block', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-code-region-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-code-region-'))
   const file = path.join(dir, 'example.ts')
   await writeFile(file, 'import x from "y"\n// #region demo\nconst a = 1\n// #endregion\nexport {}\n')
   const { output, warnings, dependencies } = await runLoader(dir, {}, '{{ example.ts @region:demo @code:ts }}')
@@ -128,20 +130,20 @@ test('includes a named region of a source file as a code block', async () => {
 })
 
 test('emits lint findings as warnings when lint is enabled', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-'))
   const { warnings } = await runLoader(dir, { lint: true, includes: false }, 'See [x](#nope).\n')
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /\[broken-fragment-link\] \(line 1, column 5\)$/)
 })
 
 test('does not lint by default', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-nolint-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-nolint-'))
   const { warnings } = await runLoader(dir, { includes: false }, 'See [x](#nope).\n')
   assert.deepEqual(warnings, [])
 })
 
 test('reports Carve 0.1 spellings as warnings when upgradeHints is enabled', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-upgrade-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-upgrade-'))
   const { output, warnings } = await runLoader(dir, { upgradeHints: true, includes: false }, 'Text\n# Heading\n\nSome _underline_ text.\n')
   assert.deepEqual(warnings, [
     'Carve 0.1 source: blank line put above a block that 0.2 reads as a lazy line directly under text [U-001] (line 2)',
@@ -151,19 +153,19 @@ test('reports Carve 0.1 spellings as warnings when upgradeHints is enabled', asy
 })
 
 test('reports an upgrade row that needs a person even when nothing is rewritten', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-upgrade-report-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-upgrade-report-'))
   const { warnings } = await runLoader(dir, { upgradeHints: true, includes: false }, '- a\n\n  b\n')
   assert.deepEqual(warnings, ['Carve 0.1 source: a loose list with one item is tight in 0.2, its first paragraph loses the paragraph element [U-021] (line 1)'])
 })
 
 test('does not run the upgrade by default', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-noupgrade-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-noupgrade-'))
   const { warnings } = await runLoader(dir, { includes: false }, 'Some _underline_ text.\n')
   assert.deepEqual(warnings, [])
 })
 
 test('lints included files and reports the include cause and render loss', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-include-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-include-'))
   await writeFile(path.join(dir, 'shared.crv'), 'Bad [l](#zzz).\n')
   const { warnings } = await runLoader(dir, { lint: true }, '{{ shared.crv }}\n\n{{ missing.crv }}\n')
   // C2-N-061: a failed include reports its parse cause and its render loss.
@@ -172,7 +174,7 @@ test('lints included files and reports the include cause and render loss', async
 })
 
 test('an include warning names the included file it arose in', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-nested-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-nested-'))
   const shared = path.join(dir, 'shared.crv')
   await writeFile(shared, 'Text.\n\n{{ missing.crv }}\n')
   for (const lint of [false, true]) {
@@ -190,7 +192,7 @@ test('an include warning names the included file it arose in', async () => {
 })
 
 test('lint hints stay out of the build log unless asked for', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-hint-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-hint-'))
   const source = 'Text {.x} here.\n\nSee [x](#nope).\n'
   const quiet = await runLoader(dir, { lint: true, includes: false }, source)
   assert.deepEqual(quiet.warnings.map((w) => w.match(/\[([a-z-]+)\]/)[1]), ['broken-fragment-link'])
@@ -200,7 +202,7 @@ test('lint hints stay out of the build log unless asked for', async () => {
 })
 
 test('lint options turn on opt-in rules and skip ignored files', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-options-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-options-'))
   await writeFile(path.join(dir, 'vendor.crv'), 'Bad [l](#zzz).\n')
   const source = '{{ vendor.crv }}\n\nSee [x](#nope).\n'
 
@@ -216,7 +218,7 @@ test('lint options turn on opt-in rules and skip ignored files', async () => {
 })
 
 test('lint enabledRules turns on an opt-in authoring rule', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-enabled-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-enabled-'))
   const source = '# Top\n\nRead [click here](#Top).\n'
   const quiet = await runLoader(dir, { lint: true, includes: false }, source)
   assert.deepEqual(quiet.warnings, [])
@@ -226,7 +228,7 @@ test('lint enabledRules turns on an opt-in authoring rule', async () => {
 })
 
 test('Carve 0.2 keeps raw HTML disabled unless explicitly enabled', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-raw-html-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-raw-html-'))
   const source = 'Before <b>trusted</b> after.\n'
   const safe = await runLoader(dir, { includes: false }, source)
   const trusted = await runLoader(dir, { includes: false, carveOptions: { rawHtml: true } }, source)
@@ -236,14 +238,14 @@ test('Carve 0.2 keeps raw HTML disabled unless explicitly enabled', async () => 
 })
 
 test('Carve 0.2 refuses a removed render option instead of ignoring it', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-old-option-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-old-option-'))
   // U-079: host render options must be reviewed when ported to 0.2.
   await assert.rejects(runLoader(dir, { includes: false, carveOptions: { allowRawHtml: true } }, 'Text.\n'),
     /allowRawHtml/)
 })
 
 test('Carve 0.2 diagnostic columns count code points in included files', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-unicode-column-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-unicode-column-'))
   const file = path.join(dir, 'child.crv')
   await writeFile(file, '😀 [x](javascript:1)\n')
   const { warnings } = await runLoader(dir, {}, '{{ child.crv }}\n')
@@ -252,7 +254,7 @@ test('Carve 0.2 diagnostic columns count code points in included files', async (
 })
 
 test('render diagnostics past the loss cap are counted, not dropped', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-cap-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-cap-'))
   const { warnings } = await runLoader(dir, { carveOptions: { maxLosses: 1 } }, '[a](javascript:1) [b](javascript:2) [c](javascript:3)\n')
 
   assert.equal(warnings.filter((warning) => warning.includes('[destination-denied]')).length, 1)
@@ -260,7 +262,7 @@ test('render diagnostics past the loss cap are counted, not dropped', async () =
 })
 
 test('lint rules turns a style rule on and a default rule off', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-rules-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-rules-'))
   const source = '= Top\n\n# Next\n\nSee [x](#nope).\n'
   const plain = await runLoader(dir, { lint: { hints: true }, includes: false }, source)
   assert.ok(!plain.warnings.some((w) => w.includes('[heading-marker-mixed]')), JSON.stringify(plain.warnings))
@@ -273,7 +275,7 @@ test('lint rules turns a style rule on and a default rule off', async () => {
 })
 
 test('lint enabledRules wins over an off in the rules map', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-merge-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-merge-'))
   const source = '# Top\n\nRead [click here](#Top).\n'
   const options = { lint: { rules: { 'non-descriptive-link-text': 'off' }, enabledRules: ['non-descriptive-link-text'] }, includes: false }
   const { warnings } = await runLoader(dir, options, source)
@@ -281,7 +283,7 @@ test('lint enabledRules wins over an off in the rules map', async () => {
 })
 
 test('lint platforms turns on the platform rules', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-platforms-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-platforms-'))
   const source = 'Ping @octocat about #123.\n'
   const plain = await runLoader(dir, { lint: true, includes: false }, source)
   assert.deepEqual(plain.warnings, [])
@@ -292,34 +294,34 @@ test('lint platforms turns on the platform rules', async () => {
 })
 
 test('lint refuses an unknown rule or platform instead of ignoring it', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-refuse-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-refuse-'))
   await assert.rejects(runLoader(dir, { lint: { rules: { 'no-such-rule': 'on' } }, includes: false }, 'x\n'), /invalid rule no-such-rule/)
   await assert.rejects(runLoader(dir, { lint: { platforms: ['gitlab'] }, includes: false }, 'x\n'), /platforms/)
 })
 
 test('lint reports each occurrence of a repeated finding', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-repeat-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-repeat-'))
   const { warnings } = await runLoader(dir, { lint: { platforms: ['github'] }, includes: false }, 'See #123 and again #123.\n')
   const found = warnings.filter((w) => w.includes('[platform-issue-reference]'))
   assert.deepEqual(found.map((w) => w.slice(w.indexOf('(line'))), ['(line 1, column 5)', '(line 1, column 20)'])
 })
 
 test('lint refuses a rules value that is not a plain object and a __proto__ rule id', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-shape-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-shape-'))
   const rules = new Map([['broken-fragment-link', 'off']])
   await assert.rejects(runLoader(dir, { lint: { rules }, includes: false }, 'x\n'), /lint\.rules must be an object/)
   await assert.rejects(runLoader(dir, { lint: { enabledRules: ['__proto__'] }, includes: false }, 'x\n'), /invalid rule __proto__/)
 })
 
 test('lint refuses a null rules value and a rule setting other than on or off', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-values-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-values-'))
   await assert.rejects(runLoader(dir, { lint: { rules: null }, includes: false }, 'x\n'), /lint\.rules must be an object/)
   const options = { lint: { rules: { 'broken-fragment-link': 'error' }, enabledRules: ['broken-fragment-link'] }, includes: false }
   await assert.rejects(runLoader(dir, options, 'x\n'), /lint\.rules must be an object/)
 })
 
 test('locates each of many repeated findings', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-many-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-many-'))
   const source = `${'ä 😀 #123 '.repeat(8000)}\n`
   const { warnings } = await runLoader(dir, { lint: { platforms: ['github'] }, includes: false }, source)
   const found = warnings.filter((w) => w.includes('[platform-issue-reference]'))
@@ -329,7 +331,7 @@ test('locates each of many repeated findings', async () => {
 })
 
 test('lint checks fragment links against the heading ids the page renders', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-lint-heading-ids-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-lint-heading-ids-'))
   const source = '= Top Part\n\nSee [x](#top-part).\n'
   const { output, warnings } = await runLoader(dir, { lint: true, includes: false, carveOptions: { headingIds: 'lower' } }, source)
   assert.match(output, /id=\\"top-part\\"/)

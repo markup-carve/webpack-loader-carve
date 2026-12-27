@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 
 // The guard runs at publish time only (release.yml). This file runs the real
 // script on every PR so a broken guard is not first found during a release.
@@ -12,6 +12,7 @@ const guard = fileURLToPath(new URL('../scripts/no-git-dependencies.mjs', import
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const release = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8')
 const scratch = mkdtempSync(join(tmpdir(), 'webpack-loader-carve-guard-'))
+after(() => rmSync(scratch, { recursive: true, force: true }))
 
 let runs = 0
 function runGuard(candidate, lock) {
