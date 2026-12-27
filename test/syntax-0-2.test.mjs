@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 import webpack from 'webpack'
 
 const root = path.resolve(import.meta.dirname, '..')
+const scratch = await mkdtemp(path.join(tmpdir(), 'webpack-carve-syntax-0-2-'))
+after(() => rm(scratch, { recursive: true, force: true }))
 
 async function build(source, options = {}) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-0-2-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-0-2-'))
   await writeFile(path.join(dir, 'page.crv'), source)
   await writeFile(path.join(dir, 'index.js'), "export {default, frontmatter} from './page.crv'\n")
   await new Promise((resolve, reject) => {

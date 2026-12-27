@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 import webpack from 'webpack'
 
 const root = path.resolve(import.meta.dirname, '..')
+const scratch = await mkdtemp(path.join(tmpdir(), 'webpack-carve-engine-behavior-'))
+after(() => rm(scratch, { recursive: true, force: true }))
 
 /**
  * Engine behavior this loader's own path reaches, and that no loader diff would
@@ -13,7 +15,7 @@ const root = path.resolve(import.meta.dirname, '..')
  * the one a consumer resolves from `^0.1.7` (0.1.10), and nothing here saw them.
  */
 async function build(files, options = {}) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'webpack-carve-behavior-'))
+  const dir = await mkdtemp(path.join(scratch, 'webpack-carve-behavior-'))
   for (const [name, content] of Object.entries(files)) {
     await writeFile(path.join(dir, name), content)
   }
