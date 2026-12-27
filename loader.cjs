@@ -82,6 +82,8 @@ module.exports = function carveLoader(source) {
     for (const diagnostic of [...parseDiagnostics, ...rendered.diagnostics]) emit(diagnostic)
     const suppressed = parseSuppressed + rendered.suppressedDiagnostics
     if (suppressed) loader.emitWarning(new Error(`${suppressed} more diagnostics were not reported`))
+    // Strict losses (C2-H-130) leave no HTML; `render` throws them, and without `maxLosses` a cap of 0 cannot hide them.
+    if (carveOptions.strictLosses && rendered.html === '') carve.render(tree, { ...renderOptions, maxLosses: undefined })
 
     if (options.lint) {
       const lint = options.lint === true ? {} : options.lint
