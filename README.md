@@ -95,10 +95,12 @@ by header name:
 
 Parse diagnostics and render losses (a blanked `javascript:` link, a dropped raw
 block) are emitted as webpack warnings. A failed include reports its cause and
-the resulting render loss. Set `lint: true` to also emit the engine's lint
-findings, such as a link to a fragment no heading defines or a reference link
-with no definition. Findings and render losses in included files name that
-file:
+the resulting render loss. With `carveOptions.strictLosses: true` a render loss
+fails the module instead; codes in `carveOptions.allowLosses` stay allowed.
+
+Set `lint: true` to also emit the engine's lint findings, such as a link to a
+fragment no heading defines or a reference link with no definition. Findings
+and render losses in included files name that file:
 
 ```js
 { loader: '@markup-carve/webpack-loader', options: { lint: true } }
