@@ -69,7 +69,8 @@ escape webpack's `rootContext`. Set `includes: false` to leave directives
 literal, or set `includeRoot` to another
 absolute containment root. Included files are registered as webpack
 dependencies and trigger rebuilds when they change. So does a missing file
-inside the root when it is created.
+inside the root when it is created. They are read through webpack's input
+filesystem, so generated or overlaid files are included as they are imported.
 
 A directive can take one named region of a file instead of the whole file. In
 a Carve file the region sits between `%% #region intro` and `%% #endregion`. A
