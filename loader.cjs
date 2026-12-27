@@ -28,7 +28,7 @@ module.exports = function carveLoader(source) {
           if ('id' in answer) {
             const file = path.resolve(root, answer.id)
             loader.addDependency(file)
-            sourceTexts.set(file, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
+            if (file !== loader.resourcePath) sourceTexts.set(file, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
           } else if (answer.error !== 'outside-root') {
             const file = path.resolve(root, path.dirname(request.from), request.path)
             if (answer.error === 'not-found') loader.addMissingDependency(file)
@@ -55,9 +55,9 @@ module.exports = function carveLoader(source) {
     const rendered = carve.renderWithDiagnostics(tree, renderOptions)
     const reported = new Set()
     const scanners = new Map()
-    const positionIn = (input, byteOffset) => {
-      let scanner = scanners.get(input)
-      if (!scanner) scanners.set(input, scanner = positionScanner(input))
+    const positionIn = (file, input, byteOffset) => {
+      let scanner = scanners.get(file)
+      if (!scanner) scanners.set(file, scanner = positionScanner(input, file === loader.resourcePath))
       return scanner(byteOffset)
     }
 
@@ -68,7 +68,7 @@ module.exports = function carveLoader(source) {
       const named = file !== loader.resourcePath ? `${file}, ` : ''
       const input = sourceTexts.get(file)
       if (!diagnostic.range || input === undefined) return `${diagnostic.message} [${diagnostic.code}]`
-      const { line, column } = positionIn(input, diagnostic.range.startOffset)
+      const { line, column } = positionIn(file, input, diagnostic.range.startOffset)
       return `${diagnostic.message} [${diagnostic.code}] (${named}line ${line}, column ${column})`
     }
     const keyOf = (diagnostic, offset) => `${diagnostic.path ?? ''}\0${diagnostic.file ?? ''}\0${diagnostic.code}\0${diagnostic.message}\0${offset}`
@@ -121,17 +121,20 @@ module.exports = function carveLoader(source) {
   }).catch(done)
 }
 
-module.exports.raw = false
+// webpack strips a byte-order mark from a string source but not from a buffer.
+module.exports.raw = true
 
 const CHECKPOINT_BYTES = 65536
 
 /**
  * Line and column of UTF-8 byte offsets in `input` (C2-A-141: columns count
- * code points, lines end at `\n`). Lookups resume from the last one or from a
+ * code points, lines end at `\n`). A leading byte-order mark of the page takes
+ * bytes but no column; an included text comes without its mark. Lookups resume from the last one or from a
  * sparse checkpoint, so many findings cost one pass and little memory.
  */
-function positionScanner(input) {
-  const checkpoints = [{ byte: 0, index: 0, line: 1, column: 1 }]
+function positionScanner(input, isPage) {
+  const mark = isPage && input.charCodeAt(0) === 0xfeff
+  const checkpoints = [{ byte: mark ? 3 : 0, index: mark ? 1 : 0, line: 1, column: 1 }]
   let cursor = checkpoints[0]
   return (target) => {
     let at = cursor
