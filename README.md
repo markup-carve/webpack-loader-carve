@@ -68,7 +68,16 @@ include resolver. Paths resolve relative to the importing `.crv` file and cannot
 escape webpack's `rootContext`. Set `includes: false` to leave directives
 literal, or set `includeRoot` to another
 absolute containment root. Included files are registered as webpack
-dependencies and trigger rebuilds when they change.
+dependencies and trigger rebuilds when they change. So does a missing file
+inside the root when it is created.
+
+`carveOptions.includes` lowers the engine's include limits: `depth` (nesting,
+16), `bytes` (total size of the included texts, 8388608) and `maxDiagnostics`
+(reported include failures, 100). Any other field fails the build:
+
+```js
+options: { carveOptions: { includes: { depth: 4 } } }
+```
 
 A directive can take one named region of a file instead of the whole file. In
 a Carve file the region sits between `%% #region intro` and `%% #endregion`. A

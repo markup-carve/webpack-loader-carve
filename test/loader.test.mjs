@@ -87,6 +87,7 @@ async function runLoader(dir, options, source) {
       rootContext: dir,
       resourcePath: path.join(dir, 'page.crv'),
       addDependency: (file) => dependencies.push(file),
+      addMissingDependency() {},
       emitWarning: (error) => warnings.push(error.message),
     }, source)
   })

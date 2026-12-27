@@ -16,18 +16,28 @@ module.exports = function carveLoader(source) {
     const text = source.toString()
     const carveOptions = { rawHtml: false, ...(options.carveOptions ?? {}) }
     const sourceTexts = new Map([[loader.resourcePath, text]])
+    const limits = carveOptions.includes ?? {}
+    if (typeof limits !== 'object' || 'resolver' in limits || 'file' in limits) {
+      throw new Error('carveOptions.includes takes only the limits depth, bytes and maxDiagnostics; the loader sets the resolver and the file')
+    }
     let includes
     if (options.includes ?? true) {
       const root = options.includeRoot ?? loader.rootContext
       if (!path.isAbsolute(root)) throw new Error('includeRoot must be an absolute path')
       const resolve = node.fileSystemResolver(root)
       includes = {
+        ...limits,
         file: path.relative(root, loader.resourcePath).split(path.sep).join('/'),
         resolver(request) {
           const answer = resolve(request)
           if ('id' in answer) {
             const file = path.resolve(root, answer.id)
+            loader.addDependency(file)
             sourceTexts.set(file, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
+          } else if (answer.error !== 'outside-root') {
+            const file = path.resolve(root, path.dirname(request.from), request.path)
+            if (answer.error === 'not-found') loader.addMissingDependency(file)
+            else loader.addDependency(file)
           }
           return answer
         },
@@ -39,9 +49,6 @@ module.exports = function carveLoader(source) {
       extensions: carveOptions.extensions,
       includes,
     })
-    for (const dependency of carve.includeDependencies(tree)) {
-      if (dependency.read) loader.addDependency(path.resolve(options.includeRoot ?? loader.rootContext, dependency.file))
-    }
 
     // Only a block on line 1 is page frontmatter (C2-B-161, C2-B-233); a later typed block is document metadata (C2-B-232).
     const first = tree.children[0]
