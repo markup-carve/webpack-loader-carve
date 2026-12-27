@@ -75,7 +75,8 @@ are included as they are imported.
 
 `carveOptions.includes` lowers the engine's include limits: `depth` (nesting,
 16), `bytes` (total size of the included texts, 8388608) and `maxDiagnostics`
-(reported include failures, 100). Any other field fails the build:
+(reported include failures, 100). Any other field or a higher value fails the
+build, also with `includes: false`:
 
 ```js
 options: { carveOptions: { includes: { depth: 4 } } }

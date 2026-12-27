@@ -43,6 +43,9 @@ module.exports = function carveLoader(source) {
           return answer
         },
       }
+    } else {
+      // The engine checks the limits only together with a resolver.
+      carve.parseWithDiagnostics('', { includes: { ...limits, resolver: () => ({ error: 'not-found' }) } })
     }
 
     const { tree, diagnostics: parseDiagnostics, suppressedDiagnostics: parseSuppressed } = carve.parseWithDiagnostics(text, {

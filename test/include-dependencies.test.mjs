@@ -148,3 +148,16 @@ test('carveOptions.includes refuses what the loader cannot pass on', async (t) =
   assert.match((await build(t, files, { carveOptions: { includes: { deep: 1 } } })).errors[0], /unknown field deep/)
   assert.deepEqual((await build(t, files, { carveOptions: { includes: null } })).errors, [])
 })
+
+test('carveOptions.includes is checked with includes: false too', async (t) => {
+  const files = { 'page.crv': '{{ a.crv }}\n', 'a.crv': 'Text.\n' }
+  for (const limits of [{ depth: 100 }, { bytes: -1 }, { maxDiagnostics: 'many' }, { deep: 1 }]) {
+    const [on, off] = await Promise.all([true, false].map((includes) => build(t, files, { includes, carveOptions: { includes: limits } })))
+    const [expected, actual] = [on, off].map(({ errors }) => errors[0]?.match(/option includes: .*/)?.[0])
+    assert.ok(expected?.includes(Object.keys(limits)[0]))
+    assert.equal(actual, expected)
+  }
+  const { output, errors } = await build(t, files, { includes: false, carveOptions: { includes: { depth: 1 } } })
+  assert.match(output, /<p>\{\{ a\.crv \}\}<\/p>/)
+  assert.deepEqual(errors, [])
+})
