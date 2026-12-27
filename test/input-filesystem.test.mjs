@@ -213,3 +213,32 @@ test('a filesystem that refuses realpath options still resolves links', async (t
   })
   assert.match(output, /<p>Nested\.<\/p>/)
 })
+
+test('an include leaves the rest of a cache alone that purges by prefix', async (t) => {
+  const dir = await project(t, { 'page.crv': '{{ child.crv }}\n', 'child.crv': 'Text.\n' })
+  const other = path.join(dir, 'other.js')
+  const child = path.join(dir, 'child.crv')
+  const cached = new Set([other, child])
+  // As in the webpack that Next.js bundles: `exact` is ignored and every path below the given one goes.
+  const { warnings } = await build(dir, {
+    ...fs,
+    purge(what) {
+      if (what) for (const file of cached) if (file.startsWith(what)) cached.delete(file)
+    },
+  })
+  assert.deepEqual(warnings, [])
+  assert.deepEqual([...cached], [other])
+})
+
+test('an include root that the cache still reports as missing is used', async (t) => {
+  const dir = await project(t, { 'page.crv': '{{ child.crv }}\n', 'child.crv': 'Physical.\n' })
+  const view = overlay(new Map([[path.join(dir, 'child.crv'), 'Virtual.\n']]))
+  const { output } = await build(dir, {
+    ...view,
+    statSync(file, options) {
+      if (file === dir && !options) throw Object.assign(new Error('cached'), { code: 'ENOENT' })
+      return view.statSync(file, options)
+    },
+  })
+  assert.match(output, /<p>Virtual\.<\/p>/)
+})

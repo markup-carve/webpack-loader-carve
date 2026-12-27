@@ -167,11 +167,15 @@ function inputFileResolver({ fs, _compilation: compilation }, root, diskResolver
     }
   }
   const base = canonical(root)
-  try {
-    fs.statSync(base)
-  } catch {
-    return undefined
+  // Options skip the cache here too; a generated root exists only in it.
+  const hasRoot = (...options) => {
+    try {
+      return Boolean(fs.statSync(base, ...options))
+    } catch {
+      return false
+    }
   }
+  if (!hasRoot({}) && !hasRoot()) return undefined
   // The engine only reports a file over its cap. Its own resolver reads just the start of one on disk, which is
   // enough to tell binary from text; blanks stand in for a generated file.
   const oversized = (request) => {
