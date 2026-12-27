@@ -20,7 +20,7 @@ module.exports = function carveLoader(source) {
     if (options.includes ?? true) {
       const root = options.includeRoot ?? loader.rootContext
       if (!path.isAbsolute(root)) throw new Error('includeRoot must be an absolute path')
-      const resolve = node.fileSystemResolver(root)
+      const resolve = inputFileResolver(loader, root, node.fileSystemResolver) ?? node.fileSystemResolver(root)
       includes = {
         file: path.relative(root, loader.resourcePath).split(path.sep).join('/'),
         resolver(request) {
@@ -123,6 +123,84 @@ module.exports = function carveLoader(source) {
 
 // webpack strips a byte-order mark from a string source but not from a buffer.
 module.exports.raw = true
+
+const INCLUDE_BYTES = 8388608
+const refreshed = new WeakSet()
+
+/**
+ * The engine's `fileSystemResolver` over webpack's input filesystem, so an include sees the same generated or
+ * overlaid files as an import. The containment test comes before any test of existence (C2-N-012 to C2-N-014).
+ * Undefined where that filesystem lacks a needed call or the root.
+ */
+function inputFileResolver({ fs, _compilation: compilation }, root, diskResolver) {
+  if (!['realpathSync', 'statSync', 'readFileSync'].every((name) => typeof fs?.[name] === 'function')) return undefined
+  // webpack's cache forgets only watched paths, so it can hold the old target of a link or the old text of a file that
+  // was no include for a while. Passing options skips it for links; a plugin may keep generated files in it, so those
+  // are read after a purge.
+  const purged = new Set()
+  const refresh = (target) => {
+    if (purged.has(target)) return
+    purged.add(target)
+    // webpack-virtual-modules clears and refills the whole cache on each call, so it gets one call per build.
+    if (compilation && fs._writeVirtualFile) {
+      if (refreshed.has(compilation)) return
+      refreshed.add(compilation)
+    }
+    fs.purge?.(target, { exact: true })
+  }
+  const real = (target) => {
+    try {
+      return fs.realpathSync(target, {})
+    } catch (error) {
+      // Only a filesystem that refuses the options gets the call without them; a missing path stays missing.
+      if (error.code && !error.code.startsWith('ERR_')) throw error
+      refresh(target)
+      return fs.realpathSync(target)
+    }
+  }
+  const canonical = (target) => {
+    try {
+      return real(target)
+    } catch {
+      const parent = path.dirname(target)
+      return parent === target ? target : path.join(canonical(parent), path.basename(target))
+    }
+  }
+  const base = canonical(root)
+  // Options skip the cache here too; a generated root exists only in it.
+  const hasRoot = (...options) => {
+    try {
+      return Boolean(fs.statSync(base, ...options))
+    } catch {
+      return false
+    }
+  }
+  if (!hasRoot({}) && !hasRoot()) return undefined
+  // The engine only reports a file over its cap. Its own resolver reads just the start of one on disk, which is
+  // enough to tell binary from text; blanks stand in for a generated file.
+  const oversized = (request) => {
+    try {
+      const { text } = diskResolver(root)(request)
+      if (text?.length > INCLUDE_BYTES) return text
+    } catch { /* the root is not on disk */ }
+    return Buffer.alloc(INCLUDE_BYTES + 1, ' ')
+  }
+  return (request) => {
+    if (/^[a-z]+:/i.test(request.path)) return { error: 'outside-root' }
+    const target = canonical(path.resolve(base, path.dirname(request.from), request.path))
+    const relative = path.relative(base, target)
+    if (path.isAbsolute(relative) || relative.split(path.sep)[0] === '..') return { error: 'outside-root' }
+    refresh(target)
+    try {
+      const stat = fs.statSync(target)
+      if (!stat.isFile()) return { error: 'unreadable' }
+      const id = relative.split(path.sep).join('/')
+      return { text: stat.size > INCLUDE_BYTES ? oversized(request) : fs.readFileSync(target), id }
+    } catch (error) {
+      return { error: error.code === 'ENOENT' || error.code === 'ENOTDIR' ? 'not-found' : 'unreadable' }
+    }
+  }
+}
 
 const CHECKPOINT_BYTES = 65536
 
