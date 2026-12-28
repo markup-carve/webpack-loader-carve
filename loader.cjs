@@ -247,11 +247,18 @@ function missingPathFinder(root, real, readlink) {
     }
     return undefined
   }
-  // A `..` leads out of the folder a link points to, not out of the folder that holds the link.
+  // A `..` leads out of the folder a link points to, not out of the folder that holds the link. Links stay in the path
+  // otherwise, so that a change of their target is noticed.
   const follow = (from, target) => {
     const { root: top } = path.parse(target)
-    return target.slice(top.length).split(path.sep === '/' ? '/' : /[\\/]/)
-      .reduce((at, name) => canonicalPath(real, path.join(at, name)), top ? path.resolve(from, top) : canonicalPath(real, from))
+    let at = top ? path.resolve(from, top) : canonicalPath(real, from)
+    let resolved = false
+    for (const name of target.slice(top.length).split(path.sep === '/' ? '/' : /[\\/]/)) {
+      if (name === '..' && !resolved) at = canonicalPath(real, at)
+      resolved = name === '..' || (resolved && (name === '' || name === '.'))
+      at = path.join(at, name)
+    }
+    return at
   }
   return (file) => {
     const paths = new Set()

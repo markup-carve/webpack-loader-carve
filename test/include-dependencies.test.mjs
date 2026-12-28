@@ -126,6 +126,23 @@ for (const [name, target, input] of [
   })
 }
 
+test('a link on the way to a missing target is watched', async (t) => {
+  const { dir, compiler } = await project(t, { 'page.crv': '{{ link.crv }}\n', 'v1/x': '' })
+  await symlink('v1', path.join(dir, 'alias'))
+  await symlink('alias/gone.crv', path.join(dir, 'link.crv'))
+  const stats = await new Promise((resolve, reject) => compiler.run((error, value) => (error ? reject(error) : resolve(value))))
+  assert.ok(result(stats).missing.has(path.join(dir, 'alias', 'gone.crv')))
+})
+
+test('a long link target takes no quadratic number of file system calls', async (t) => {
+  const { dir, compiler } = await project(t, { 'page.crv': '{{ link.crv }}\n' })
+  await symlink(Array(400).fill('a').join('/'), path.join(dir, 'link.crv'))
+  let calls = 0
+  compiler.inputFileSystem = { ...fs, realpathSync: (...args) => { calls += 1; return fs.realpathSync(...args) } }
+  await new Promise((resolve, reject) => compiler.run((error) => (error ? reject(error) : resolve())))
+  assert.ok(calls < 4000, `${calls} calls`)
+})
+
 test('the missing target of a link is watched only inside the root', async (t) => {
   const { dir, compiler } = await project(t, { 'page.crv': '{{ out.crv }}\n\n{{ alias/up.crv }}\n', 'real/deep/x': '' })
   await symlink('../outside.crv', path.join(dir, 'out.crv'))
