@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { lutimes, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -100,6 +101,28 @@ for (const [name, links, include] of [
       await writeFile(file, 'Now here.\n')
     }, Object.keys(links))
     assert.deepEqual(warnings, [])
+  })
+}
+
+const refuses = (call) => (file, ...rest) => {
+  if (rest.length > 0) throw new TypeError('no options')
+  return call(file)
+}
+for (const [name, target, input] of [
+  ['through a linked folder and back up', 'alias/../gone.crv', {}],
+  ['on the disk when webpack has no realpathSync', 'real/gone.crv', { realpathSync: undefined }],
+  ['when the input filesystem takes no options', 'real/gone.crv', { realpathSync: refuses(fs.realpathSync), readlinkSync: refuses(fs.readlinkSync) }],
+]) {
+  test(`the missing target of a link is found ${name}`, async (t) => {
+    const { dir, compiler } = await project(t, { 'page.crv': '{{ link.crv }}\n', 'real/deep/x': '' })
+    await symlink('real/deep', path.join(dir, 'alias'))
+    await symlink(target, path.join(dir, 'link.crv'))
+    compiler.inputFileSystem = { ...fs, ...input }
+    const stats = await new Promise((resolve, reject) => compiler.run((error, value) => (error ? reject(error) : resolve(value))))
+    const { missing } = result(stats)
+    assert.ok(missing.has(path.join(dir, 'link.crv')))
+    assert.ok(missing.has(path.join(dir, 'real', 'gone.crv')))
+    assert.ok(!missing.has(path.join(dir, 'gone.crv')))
   })
 }
 
