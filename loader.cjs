@@ -1,5 +1,6 @@
 'use strict'
 
+const disk = require('node:fs')
 const path = require('node:path')
 
 /** Compile a Carve document to an ES module for webpack and Next.js. */
@@ -24,7 +25,8 @@ module.exports = function carveLoader(source) {
     if (options.includes ?? true) {
       const root = options.includeRoot ?? loader.rootContext
       if (!path.isAbsolute(root)) throw new Error('includeRoot must be an absolute path')
-      const resolve = inputFileResolver(loader, root, node.fileSystemResolver) ?? node.fileSystemResolver(root)
+      const { resolve, missingPaths } = inputFileResolver(loader, root, node.fileSystemResolver)
+        ?? { resolve: node.fileSystemResolver(root), missingPaths: missingPathFinder(root, disk.realpathSync, disk.readlinkSync) }
       includes = {
         ...limits,
         file: path.relative(root, loader.resourcePath).split(path.sep).join('/'),
@@ -36,12 +38,15 @@ module.exports = function carveLoader(source) {
             if (file !== loader.resourcePath) sourceTexts.set(file, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
           } else if (answer.error !== 'outside-root') {
             const file = path.resolve(root, path.dirname(request.from), request.path)
-            if (answer.error === 'not-found') loader.addMissingDependency(file)
+            if (answer.error === 'not-found') for (const missing of missingPaths(file)) loader.addMissingDependency(missing)
             else loader.addDependency(file)
           }
           return answer
         },
       }
+    } else {
+      // The engine checks the limits only together with a resolver.
+      carve.parseWithDiagnostics('', { includes: { ...limits, resolver: () => ({ error: 'not-found' }) } })
     }
 
     const { tree, diagnostics: parseDiagnostics, suppressedDiagnostics: parseSuppressed } = carve.parseWithDiagnostics(text, {
@@ -155,24 +160,18 @@ function inputFileResolver({ fs, _compilation: compilation }, root, diskResolver
     }
     fs.purge?.(target, { exact: true })
   }
-  const real = (target) => {
+  const uncached = (name) => (target) => {
     try {
-      return fs.realpathSync(target, {})
+      return fs[name](target, {})
     } catch (error) {
       // Only a filesystem that refuses the options gets the call without them; a missing path stays missing.
       if (error.code && !error.code.startsWith('ERR_')) throw error
       refresh(target)
-      return fs.realpathSync(target)
+      return fs[name](target)
     }
   }
-  const canonical = (target) => {
-    try {
-      return real(target)
-    } catch {
-      const parent = path.dirname(target)
-      return parent === target ? target : path.join(canonical(parent), path.basename(target))
-    }
-  }
+  const real = uncached('realpathSync')
+  const canonical = (target) => canonicalPath(real, target)
   const base = canonical(root)
   // Options skip the cache here too; a generated root exists only in it.
   const hasRoot = (...options) => {
@@ -192,11 +191,11 @@ function inputFileResolver({ fs, _compilation: compilation }, root, diskResolver
     } catch { /* the root is not on disk */ }
     return Buffer.alloc(INCLUDE_BYTES + 1, ' ')
   }
-  return (request) => {
+  const resolve = (request) => {
     if (/^[a-z]+:/i.test(request.path)) return { error: 'outside-root' }
     const target = canonical(path.resolve(base, path.dirname(request.from), request.path))
     const relative = path.relative(base, target)
-    if (path.isAbsolute(relative) || relative.split(path.sep)[0] === '..') return { error: 'outside-root' }
+    if (isOutside(relative)) return { error: 'outside-root' }
     refresh(target)
     try {
       const stat = fs.statSync(target)
@@ -206,6 +205,71 @@ function inputFileResolver({ fs, _compilation: compilation }, root, diskResolver
     } catch (error) {
       return { error: error.code === 'ENOENT' || error.code === 'ENOTDIR' ? 'not-found' : 'unreadable' }
     }
+  }
+  return { resolve, missingPaths: missingPathFinder(root, real, uncached('readlinkSync')) }
+}
+
+function isOutside(relative) {
+  return path.isAbsolute(relative) || relative.split(path.sep)[0] === '..'
+}
+
+/** `target` with the links in its existing part resolved. */
+function canonicalPath(real, target) {
+  try {
+    return real(target)
+  } catch {
+    const parent = path.dirname(target)
+    return parent === target ? target : path.join(canonicalPath(real, parent), path.basename(target))
+  }
+}
+
+/**
+ * Lists what to watch for a missing file: each link without a target on the way, then the path in the root that they
+ * lead to. The path below such a link stays out: webpack's watcher spins on it.
+ */
+function missingPathFinder(root, real, readlink) {
+  const base = canonicalPath(real, root)
+  const linkWithoutTarget = (file) => {
+    for (let at = file, last; at !== last; last = at, at = path.dirname(at)) {
+      let target
+      try {
+        target = readlink(at)
+      } catch (error) {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue
+        return undefined
+      }
+      try {
+        real(at)
+        return undefined
+      } catch {
+        return { link: at, target }
+      }
+    }
+    return undefined
+  }
+  // A `..` leads out of the folder a link points to, not out of the folder that holds the link. Links stay in the path
+  // otherwise, so that a change of their target is noticed.
+  const follow = (from, target) => {
+    const { root: top } = path.parse(target)
+    let at = top ? path.resolve(from, top) : canonicalPath(real, from)
+    let resolved = false
+    for (const name of target.slice(top.length).split(path.sep === '/' ? '/' : /[\\/]/)) {
+      if (name === '..' && !resolved) at = canonicalPath(real, at)
+      resolved = name === '..' || (resolved && (name === '' || name === '.'))
+      at = path.join(at, name)
+    }
+    return at
+  }
+  return (file) => {
+    const paths = new Set()
+    let next = file
+    for (let found = linkWithoutTarget(next); found; found = linkWithoutTarget(next)) {
+      if (paths.has(found.link)) return paths
+      paths.add(found.link)
+      next = path.join(follow(path.dirname(found.link), found.target), path.relative(found.link, next))
+      if (isOutside(path.relative(base, canonicalPath(real, next)))) return paths
+    }
+    return paths.add(next)
   }
 }
 
