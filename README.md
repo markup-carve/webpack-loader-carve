@@ -150,7 +150,7 @@ Since Carve 0.2.3, eight style rules are off unless `rules` turns them on:
 report them. Some of them, such as `heading-marker-mixed`, are hints and also
 need `hints: true`.
 
-The loader requires the published `@markup-carve/carve` 0.2.4 engine or later. It imports the
+The loader installs the published `@markup-carve/carve` 0.2.4 engine. It imports the
 package root and its `node` entry, plus the `upgrade` entry when
 `upgradeHints` is on. Node.js 20.19 or later is required.
 
