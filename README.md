@@ -151,7 +151,7 @@ need `hints: true`.
 
 The loader requires the published `@markup-carve/carve` 0.2.3 engine or later. It imports the
 package root and its `node` entry, plus the `upgrade` entry when
-`upgradeHints` is on. Node.js 20 or later is required.
+`upgradeHints` is on. Node.js 20.19 or later is required.
 
 Then render an import from a Server Component:
 
