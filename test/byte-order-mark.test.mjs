@@ -56,7 +56,21 @@ test('a page that includes itself keeps its own positions', async (t) => {
   assert.ok(warnings.some((w) => w.endsWith('[include-cycle] (line 3, column 1)')), JSON.stringify(warnings))
 })
 
+for (const [name, line, start] of [['a whole file', 1, ''], ['a later line', 3, 'Text.\n\n']]) {
+  test(`positions in an included file do not count its byte-order mark: ${name}`, async (t) => {
+    const { warnings } = await build(t, '{{ sub.crv }}\n', { lint: true }, `\uFEFF${start}[x](javascript:1) [y](#nope)\n`)
+    for (const [code, column] of [['destination-denied', 1], ['broken-fragment-link', 19]]) {
+      assert.ok(warnings.some((w) => w.includes(`[${code}] (`) && w.endsWith(`sub.crv, line ${line}, column ${column})`)), JSON.stringify(warnings))
+    }
+  })
+}
+
 test('a second byte-order mark in an included file is text and takes a column', async (t) => {
   const { warnings } = await build(t, '{{ sub.crv }}\n', {}, '\uFEFF\uFEFF[x](javascript:1)\n')
   assert.ok(warnings.some((w) => /\[destination-denied\] \(.*sub\.crv, line 1, column 2\)$/.test(w)), JSON.stringify(warnings))
+})
+
+test('an included file with a byte-order mark that is no text keeps its cause', async (t) => {
+  const { warnings } = await build(t, '{{ sub.crv }}\n', {}, Buffer.from([0xef, 0xbb, 0xbf, 0x61, 0xff, 0x0a]))
+  assert.ok(warnings.some((w) => w.includes('[include-non-text]')), JSON.stringify(warnings))
 })

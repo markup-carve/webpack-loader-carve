@@ -179,11 +179,17 @@ test('carveOptions.includes.bytes and maxDiagnostics reach the engine', async (t
   assert.ok(capped.warnings.some((w) => w.endsWith('1 more diagnostics were not reported')), JSON.stringify(capped.warnings))
 })
 
+test('carveOptions.includes.count limits the includes of a page', async (t) => {
+  const { output, warnings } = await build(t, { 'page.crv': '{{ a.crv }}\n\n{{ a.crv }}\n', 'a.crv': 'Text.\n' }, { carveOptions: { includes: { count: 1 } } })
+  assert.match(output, /<p>Text\.<\/p>\\n<p>\{\{ a\.crv \}\}<\/p>/)
+  assert.ok(warnings.some((w) => w.includes('the cap of 1 includes. [include-budget]')), JSON.stringify(warnings))
+})
+
 test('carveOptions.includes refuses what the loader cannot pass on', async (t) => {
   const files = { 'page.crv': 'Text.\n' }
   for (const includes of [() => ({ error: 'not-found' }), false, { file: 'x.crv' }, { resolver() {} }]) {
     const { errors } = await build(t, files, { carveOptions: { includes } })
-    assert.match(errors[0], /carveOptions\.includes takes only the limits depth, bytes and maxDiagnostics/)
+    assert.match(errors[0], /carveOptions\.includes takes only the limits depth, bytes, count and maxDiagnostics/)
   }
   assert.match((await build(t, files, { carveOptions: { includes: { deep: 1 } } })).errors[0], /unknown field deep/)
   assert.deepEqual((await build(t, files, { carveOptions: { includes: null } })).errors, [])
@@ -191,7 +197,7 @@ test('carveOptions.includes refuses what the loader cannot pass on', async (t) =
 
 test('carveOptions.includes is checked with includes: false too', async (t) => {
   const files = { 'page.crv': '{{ a.crv }}\n', 'a.crv': 'Text.\n' }
-  for (const limits of [{ depth: 100 }, { bytes: -1 }, { maxDiagnostics: 'many' }, { deep: 1 }]) {
+  for (const limits of [{ depth: 100 }, { bytes: -1 }, { maxDiagnostics: 'many' }, { count: 1001 }, { deep: 1 }]) {
     const [on, off] = await Promise.all([true, false].map((includes) => build(t, files, { includes, carveOptions: { includes: limits } })))
     const [expected, actual] = [on, off].map(({ errors }) => errors[0]?.match(/option includes: .*/)?.[0])
     assert.ok(expected?.includes(Object.keys(limits)[0]))

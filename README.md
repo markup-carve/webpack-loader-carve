@@ -74,9 +74,10 @@ They are read through webpack's input filesystem, so generated or overlaid files
 are included as they are imported.
 
 `carveOptions.includes` lowers the engine's include limits: `depth` (nesting,
-16), `bytes` (total size of the included texts, 8388608) and `maxDiagnostics`
-(reported include failures, 100). Any other field or a higher value fails the
-build, also with `includes: false`:
+16), `bytes` (total size of the included texts, 8388608), `count` (includes in
+one page, refused ones too, 1000) and `maxDiagnostics` (reported include
+failures, 100). Any other field or a higher value fails the build, also with
+`includes: false`:
 
 ```js
 options: { carveOptions: { includes: { depth: 4 } } }
@@ -149,7 +150,7 @@ Since Carve 0.2.3, eight style rules are off unless `rules` turns them on:
 report them. Some of them, such as `heading-marker-mixed`, are hints and also
 need `hints: true`.
 
-The loader requires the published `@markup-carve/carve` 0.2.3 engine or later. It imports the
+The loader requires the published `@markup-carve/carve` 0.2.4 engine or later. It imports the
 package root and its `node` entry, plus the `upgrade` entry when
 `upgradeHints` is on. Node.js 20.19 or later is required.
 
