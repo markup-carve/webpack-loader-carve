@@ -1,5 +1,6 @@
 'use strict'
 
+const { isUtf8 } = require('node:buffer')
 const disk = require('node:fs')
 const path = require('node:path')
 
@@ -19,7 +20,7 @@ module.exports = function carveLoader(source) {
     const sourceTexts = new Map([[loader.resourcePath, text]])
     const limits = carveOptions.includes ?? {}
     if (typeof limits !== 'object' || 'resolver' in limits || 'file' in limits) {
-      throw new Error('carveOptions.includes takes only the limits depth, bytes and maxDiagnostics; the loader sets the resolver and the file')
+      throw new Error('carveOptions.includes takes only the limits depth, bytes, count and maxDiagnostics; the loader sets the resolver and the file')
     }
     let includes
     if (options.includes ?? true) {
@@ -35,7 +36,10 @@ module.exports = function carveLoader(source) {
           if ('id' in answer) {
             const file = path.resolve(root, answer.id)
             loader.addDependency(file)
-            if (file !== loader.resourcePath) sourceTexts.set(file, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
+            const included = typeof answer.text === 'string' ? answer.text : new TextDecoder('utf-8', { ignoreBOM: true }).decode(answer.text)
+            if (file !== loader.resourcePath) sourceTexts.set(file, included)
+            // `carve.lint` counts the byte-order mark of a string, but not of bytes; bytes that are no text stay bytes.
+            if (included.charCodeAt(0) === 0xfeff && typeof answer.text !== 'string' && isUtf8(answer.text)) return { ...answer, text: included }
           } else if (answer.error !== 'outside-root') {
             const file = path.resolve(root, path.dirname(request.from), request.path)
             if (answer.error === 'not-found') for (const missing of missingPaths(file)) loader.addMissingDependency(missing)
@@ -67,7 +71,7 @@ module.exports = function carveLoader(source) {
     const scanners = new Map()
     const positionIn = (file, input, byteOffset) => {
       let scanner = scanners.get(file)
-      if (!scanner) scanners.set(file, scanner = positionScanner(input, file === loader.resourcePath))
+      if (!scanner) scanners.set(file, scanner = positionScanner(input))
       return scanner(byteOffset)
     }
 
@@ -277,12 +281,12 @@ const CHECKPOINT_BYTES = 65536
 
 /**
  * Line and column of UTF-8 byte offsets in `input` (C2-A-141: columns count
- * code points, lines end at `\n`). A leading byte-order mark of the page takes
- * bytes but no column; an included text comes without its mark. Lookups resume from the last one or from a
- * sparse checkpoint, so many findings cost one pass and little memory.
+ * code points, lines end at `\n`). A leading byte-order mark takes bytes but
+ * no column. Lookups resume from the last one or from a sparse checkpoint, so
+ * many findings cost one pass and little memory.
  */
-function positionScanner(input, isPage) {
-  const mark = isPage && input.charCodeAt(0) === 0xfeff
+function positionScanner(input) {
+  const mark = input.charCodeAt(0) === 0xfeff
   const checkpoints = [{ byte: mark ? 3 : 0, index: mark ? 1 : 0, line: 1, column: 1 }]
   let cursor = checkpoints[0]
   return (target) => {

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-31
+
+### Breaking
+
+- Node.js 20.19 or later is required, as in the Carve 0.2.4 engine. Update Node.js before you update the loader (#61).
+- `carveOptions.strictLosses: true` fails the module when a render loses content. Before, the build passed with a warning and an empty page. Fix the source, or list the codes you accept in `carveOptions.allowLosses` (#57).
+- `carveOptions.includes` is checked. An unknown field, or a limit above the engine's own such as `depth: 100`, had no effect before and now fails the build, also with `includes: false`. Remove the field or lower the value (#58, #60).
+- A page expands at most 1,000 includes, refused ones counted too. Past the cap an include stays unexpanded, with a warning. Split a page that needs more (#62).
+
+### Fixes
+
+- Creating a missing include rebuilds the page, also when the include names a symlink to a file that does not exist yet. An include that exists but cannot be used, such as a binary file, rebuilds the page once it is fixed (#53, #60).
+- Includes are read through webpack's input filesystem, so generated and overlaid files are included as they are imported (#55).
+- The `source` export keeps a leading byte-order mark, and reported columns do not count it. A second mark is read as text. Columns in included files do not count the mark either (#56, #62).
+
+### Improvements
+
+- `carveOptions.includes` lowers the include limits `depth`, `bytes`, `count` and `maxDiagnostics` (#58, #62).
+- With `lint: true`, the separator row of a pasted Markdown table is reported (`markdown-table-separator-row`). Set the rule to `'off'` in `lint.rules` to keep such rows (#62).
+- Requires `@markup-carve/carve` 0.2.4, pinned to that version. `tableChart` draws charts from pipe tables, a quote in `"Note:"` closes correctly, and `parse5` 8.1.1 fixes GHSA-wp8c-jm64-5g84 (#61).
+
 ## 0.2.2 - 2026-12-19
 
 ### Fixes
